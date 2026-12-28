@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en">
+<title>Train and evaluate a new language model</title>
+<article>
+<p id="U1">For each prompt, the worker sends a microbatch to the learner. The trainer logs one run per seed.</p>
+<p id="U2">Workers can process several microbatches in parallel. The two trainers share prompts but keep separate runs and learners.</p>
+<p id="U3">Call detach before computing the loss. A detached tensor shares storage with the original tensor.</p>
+<p id="U4">We train the policy to ask for help. We try to train away its tendency to invent results, but cannot rule out occasional mistakes.</p>
+<p id="U5">One advantage of PPO is that we can normalize the advantages within each group. This did not increase accuracy by more than two percentage points.</p>
+<p id="U6">We use replay to debug sampling, not to train the model. Faster prefill reduces time to first token, even with the same number of output tokens.</p>
+</article></html>

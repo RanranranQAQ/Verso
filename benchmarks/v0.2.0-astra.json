@@ -1,0 +1,52 @@
+{
+  "model": "gpt-6.3-astra",
+  "effort": "medium",
+  "chrome": "161.0.8219.4",
+  "cli": "0.180.0",
+  "sample": "alignment-sample E1-E10",
+  "viewport": [
+    1600,
+    1640
+  ],
+  "cold": {
+    "active": true,
+    "error": "",
+    "translated": 10,
+    "hits": 0,
+    "requests": 3,
+    "tokens": 27405,
+    "pending": 0,
+    "failed": 0,
+    "scanned": 14,
+    "scanMs": 0.29999999701976776,
+    "maxScanMs": 0.29999999701976776,
+    "firstMs": 20667.09999999404,
+    "renderMs": 0.7000000029802322,
+    "peakPending": 2,
+    "prepareMs": 1.199999988079071,
+    "cacheMs": 10.900000005960464,
+    "modelMs": 52358.79999998212,
+    "mode": "dual"
+  },
+  "firstToLastMs": 10014.60000000894,
+  "warm": {
+    "active": true,
+    "error": "",
+    "translated": 10,
+    "hits": 10,
+    "requests": 0,
+    "tokens": 0,
+    "pending": 0,
+    "failed": 0,
+    "scanned": 14,
+    "scanMs": 0,
+    "maxScanMs": 0,
+    "firstMs": 48.5,
+    "renderMs": 0.4000000059604645,
+    "peakPending": 1,
+    "prepareMs": 1,
+    "cacheMs": 0.7999999970197678,
+    "modelMs": 0,
+    "mode": "dual"
+  }
+}

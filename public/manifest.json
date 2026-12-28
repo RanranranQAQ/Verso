@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Verso",
+  "version": "0.6.0",
+  "minimum_chrome_version": "120",
+  "description": "使用 ChatGPT 订阅或自选 API 翻译网页。支持双语对照、术语表和按站点自动翻译。",
+  "permissions": ["activeTab", "scripting", "storage", "nativeMessaging"],
+  "host_permissions": [],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Verso", "default_popup": "popup.html" },
+  "icons": { "16": "16.png", "32": "32.png", "48": "48.png", "128": "128.png" },
+  "options_page": "options.html",
+  "commands": {
+    "toggle": {
+      "suggested_key": { "default": "Alt+Shift+T", "mac": "MacCtrl+Shift+T" },
+      "description": "翻译当前页或恢复原文"
+    }
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src https: http://localhost:* http://127.0.0.1:*"
+  }
+}

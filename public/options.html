@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Verso 设置</title>
+    <link rel="icon" href="32.png" />
+    <link rel="stylesheet" href="ui.css" />
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <div class="layout">
+      <aside>
+        <div class="brand" lang="en"><img src="mark.svg" alt="" />Verso</div>
+        <nav>
+          <a href="#connection"
+            ><svg viewBox="0 0 24 24"><path d="M7 8V3m10 5V3M5 8h14v3a7 7 0 0 1-14 0zm7 10v4" /></svg
+            >模型连接</a
+          >
+          <a href="#reading"
+            ><svg viewBox="0 0 24 24">
+              <rect x="3" y="4" width="18" height="16" rx="3" />
+              <path d="M3 10h18m-12 0v10" /></svg
+            >阅读偏好</a
+          >
+          <a href="#terms"
+            ><svg viewBox="0 0 24 24"><path d="M12 6Q7 3 3 5v14q4-2 9 1 5-3 9-1V5q-4-2-9 1v14" /></svg
+            >风格与术语</a
+          >
+          <a href="#sites"
+            ><svg viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="9" />
+              <ellipse cx="12" cy="12" rx="4" ry="9" />
+              <path d="M3 12h18" /></svg
+            >网站规则</a
+          >
+        </nav>
+        <div class="version" id="version"></div>
+      </aside>
+      <main>
+        <section id="connection">
+          <h1>模型连接</h1>
+          <div class="card">
+            <div class="row between">
+              <h2><label for="engine">连接方式</label></h2>
+              <button id="engine" disabled></button>
+            </div>
+            <div id="subscriptionSettings">
+              <hr />
+              <div class="modelFields">
+                <div class="field">
+                  <label for="chatgptModel">翻译模型</label>
+                  <button id="chatgptModel" disabled></button>
+                </div>
+                <div class="field">
+                  <label for="effort">推理强度</label>
+                  <button id="effort" disabled></button>
+                </div>
+              </div>
+              <p class="muted" id="modelStatus" role="status"></p>
+            </div>
+          </div>
+          <div class="card" id="subscriptionPanel" hidden>
+            <div class="row between">
+              <h2>ChatGPT 账号</h2>
+              <span class="pill dot" id="accountState" role="status">正在检测</span>
+            </div>
+            <div id="assistantSetup" hidden>
+              <p class="muted">
+                请先安装或更新 Verso 连接助手。它在本机保存登录凭据，并将翻译请求直接发给 OpenAI。
+              </p>
+              <ol>
+                <li>
+                  在 Mac 上安装
+                  <a href="https://nodejs.org/zh-cn/download" target="_blank" rel="noreferrer"
+                    >Node.js 24 ↗</a
+                  >，已安装可跳过。
+                </li>
+                <li>在解压后的文件夹里双击「安装 Verso 连接助手」，保留旁边的 Verso 文件夹。</li>
+                <li>返回此页重新检测，然后登录 ChatGPT。</li>
+              </ol>
+              <button id="detect" class="primary">重新检测</button>
+              <details id="developerSetup">
+                <summary>从源代码安装或更新助手</summary>
+                <p class="muted">
+                  在 macOS 或 Linux 的项目目录安装依赖后运行以下命令，再点击「重新检测」。
+                </p>
+                <div class="command row between">
+                  <code id="setupCommand" dir="ltr">npm run setup:astra</code>
+                  <button class="link" id="copySetup" aria-label="复制配置命令">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <rect x="8" y="8" width="12" height="13" rx="2" />
+                      <path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1" /></svg
+                    >复制
+                  </button>
+                </div>
+              </details>
+            </div>
+            <div id="accountPanel" hidden>
+              <div class="row between" id="accountPicker" hidden>
+                <label for="account">选择账号</label>
+                <button id="account"></button>
+              </div>
+              <p class="muted" id="accountGuide"></p>
+              <div class="row accountActions">
+                <button id="login">
+                  <img src="chatgpt-white.svg" width="20" height="20" alt="" />Continue with ChatGPT
+                </button>
+                <button id="cancelLogin" hidden>取消登录</button>
+                <button id="activate" class="primary" hidden>使用此账号</button>
+                <button id="checkAccount" hidden>刷新模型</button>
+                <button id="reconnect" class="link" hidden>重新登录</button>
+                <button id="logout" class="link" hidden>退出登录</button>
+              </div>
+              <a
+                class="manage"
+                id="managePlan"
+                href="https://chatgpt.com/settings/usage"
+                target="_blank"
+                rel="noreferrer"
+                hidden
+                >管理 ChatGPT 用量 ↗</a
+              >
+            </div>
+            <p id="accountResult" class="muted" role="status"></p>
+          </div>
+          <dialog id="welcome" aria-labelledby="welcomeTitle">
+            <h2 id="welcomeTitle">已连接 ChatGPT</h2>
+            <p class="muted">
+              Verso 翻译网页时将使用你的 ChatGPT 套餐。你可以在
+              <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer"
+                >ChatGPT 设置</a
+              >中查看用量、调整限额。
+            </p>
+            <form method="dialog" class="actions row"><button class="primary">知道了</button></form>
+          </dialog>
+          <div class="card" id="apiPanel" hidden>
+            <div class="row between">
+              <h2>API 配置</h2>
+              <span class="pill dot" id="keyState">读取中</span>
+            </div>
+            <div class="field">
+              <label for="apiBase">API 地址</label>
+              <input
+                type="url"
+                id="apiBase"
+                placeholder="https://api.openai.com/v1"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <p class="muted">
+                填写兼容 OpenAI 的基础地址，保留服务商要求的版本路径。需支持 /models 与
+                /chat/completions。
+              </p>
+            </div>
+            <div class="field">
+              <label for="key">API Key</label>
+              <div class="row">
+                <input type="password" id="key" autocomplete="off" spellcheck="false" class="grow" />
+                <button id="getModels">获取模型</button>
+              </div>
+              <label class="remember"><input type="checkbox" id="remember" />在这台电脑上记住密钥</label>
+              <p class="muted">默认仅在本次浏览器会话中使用。勾选后会保存在本机，未加密。</p>
+            </div>
+            <hr />
+            <div class="field">
+              <label for="apiModel">翻译模型</label>
+              <button id="apiModel" disabled></button>
+              <p class="muted" id="apiStatus" role="status"></p>
+            </div>
+            <div class="actions row">
+              <button id="removeKey" class="link danger" hidden>移除密钥</button>
+              <button id="saveKey" class="primary" disabled>保存并使用</button>
+            </div>
+          </div>
+        </section>
+        <section id="reading" hidden>
+          <h1>阅读偏好</h1>
+          <p class="sub">设置所有网页的默认显示方式，切换样式无需重新翻译。</p>
+          <div class="card">
+            <div class="row between">
+              <h2><label for="mode">译文显示</label></h2>
+              <button id="mode"></button>
+            </div>
+            <div class="preview" id="readingSample">
+              <p lang="en" id="original">
+                We replay a real session. The model sees the first 50 tokens and continues the
+                conversation. A second model scores the response.
+              </p>
+              <p id="example">
+                我们回放一段真实会话。模型只能看到前 50 个
+                token。接下来，它会继续对话。另一个模型负责给回答打分。
+              </p>
+            </div>
+            <div class="row between">
+              <label for="appearance">双语译文样式</label><button id="appearance"></button>
+            </div>
+            <div class="row between hover-setting">
+              <div>
+                <label for="hover">悬浮对照</label>
+                <p id="hoverHint" class="muted">将鼠标移到原文或译文上，同时高亮对应的句子。</p>
+              </div>
+              <input type="checkbox" role="switch" id="hover" aria-describedby="hoverHint" />
+            </div>
+            <hr />
+            <div class="row between">
+              <div>
+                <h3>翻译与恢复原文</h3>
+                <p class="muted" id="keys">在 Chrome 的扩展程序快捷键中修改。</p>
+              </div>
+              <button id="shortcut">设置快捷键 ↗</button>
+            </div>
+          </div>
+          <div class="card">
+            <div class="row between">
+              <h2>本地译文缓存</h2>
+              <input aria-label="启用缓存" type="checkbox" id="cache" role="switch" />
+            </div>
+            <p class="muted">
+              最多保留 5,000 条译文和对应的内容摘要。关闭后停止读写，已有记录可单独清除。
+            </p>
+            <div class="actions row">
+              <button id="clear">清除缓存</button
+              ><button id="saveReading" class="primary">保存偏好</button>
+            </div>
+          </div>
+        </section>
+        <section id="terms" hidden>
+          <h1>风格与术语</h1>
+          <p class="sub">所有网站和标签页共用以下翻译要求和术语表。</p>
+          <div class="card">
+            <div class="row between">
+              <h2><label for="style">全局翻译要求</label></h2>
+              <button class="link" id="resetStyle">恢复默认要求</button>
+            </div>
+            <textarea
+              id="style"
+              rows="10"
+              maxlength="4000"
+              placeholder="例如，优先采用领域惯用译法，保留专业缩写和模型名。"
+            ></textarea>
+            <p class="muted">按语境用词的要求写在这里。固定译法请填入下方术语表，术语表优先。</p>
+          </div>
+          <div class="card">
+            <div class="row between">
+              <h2>术语表</h2>
+              <button id="add" class="link">＋ 添加术语</button>
+            </div>
+            <p class="muted">
+              这里的规则在所有语境中强制生效。译法留空时原样保留。忽略英文大小写，按完整词匹配，长词优先。默认保留的技术词也匹配常见复数或连字符变体，单独指定的词形优先。
+            </p>
+            <div class="grid labels"><span>原词或短语</span><span>指定译法</span></div>
+            <div id="rows"></div>
+            <div class="actions row">
+              <span class="muted grow">保存后请重新开启网页翻译。</span
+              ><button class="primary" id="saveTerms">保存全局设置</button>
+            </div>
+          </div>
+        </section>
+        <section id="sites" hidden>
+          <h1>网站规则</h1>
+          <p class="sub">默认手动翻译。打开目标网页后，从扩展弹窗的「此网站」菜单添加规则。</p>
+          <div class="card">
+            <h2>已设置的网站</h2>
+            <div id="rules"></div>
+          </div>
+          <div class="note">
+            <svg viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 11v5m0-9v.5" />
+            </svg>
+            <p>
+              自动翻译需要单独授予本站访问权限。规则仅匹配相同协议和主机名，覆盖该主机的所有端口和路径，不包含其他子域名。移除规则后恢复手动翻译。
+            </p>
+          </div>
+        </section>
+      </main>
+    </div>
+    <div id="toast" role="status" hidden></div>
+    <script src="options.js"></script>
+  </body>
+</html>

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>Verso</title>
+    <link rel="stylesheet" href="ui.css" />
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="row between">
+      <div class="brand" lang="en"><img src="mark.svg" alt="" />Verso</div>
+      <div class="row tools">
+        <span id="connection"></span>
+        <button class="icon" id="options" aria-label="设置" title="设置">
+          <svg viewBox="0 0 24 24">
+            <path d="M4 7h9m4 0h3M4 17h3m4 0h9" />
+            <circle cx="15" cy="7" r="2.5" />
+            <circle cx="9" cy="17" r="2.5" />
+          </svg>
+        </button>
+      </div>
+    </header>
+    <main>
+      <div class="language row">
+        <span>自动检测</span><svg viewBox="0 0 24 24"><path d="M2 12h19m-6-6 6 6-6 6" /></svg
+        ><span>简体中文</span>
+      </div>
+      <button class="primary" id="toggle" disabled>翻译此页</button>
+      <div id="activity" hidden>
+        <details id="metrics">
+          <summary title="本页性能与用量" aria-description="查看本页性能与用量">
+            <span id="status"></span>
+            <span id="tokens"></span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+          </summary>
+          <div class="usage">
+            <strong>本页性能与用量</strong>
+            <div id="timing"></div>
+            <small
+              >耗时以毫秒计，并发请求分别累计。输入和输出以 token
+              计，已分别包含缓存输入和推理输出。</small
+            >
+          </div>
+        </details>
+        <div id="failure" class="row between" hidden>
+          <span id="failed"></span><button id="retry" class="link">重试</button>
+        </div>
+      </div>
+      <div id="error" class="notice" role="alert" hidden></div>
+      <a
+        id="manageUsage"
+        href="https://chatgpt.com/settings/usage"
+        target="_blank"
+        rel="noreferrer"
+        hidden
+        >管理 ChatGPT 用量 ↗</a
+      >
+      <div class="fields">
+        <div class="row between">
+          <span>显示方式</span>
+          <div class="segments" role="group" aria-label="显示方式">
+            <button id="dual" aria-pressed="true">双语对照</button
+            ><button id="only" aria-pressed="false">仅译文</button>
+          </div>
+        </div>
+        <div class="row between">
+          <label for="policy">此网站</label><button id="policy" disabled></button>
+        </div>
+      </div>
+      <div id="site" class="muted"></div>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

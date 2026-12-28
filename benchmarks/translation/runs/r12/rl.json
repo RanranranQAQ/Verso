@@ -1,0 +1,37 @@
+[
+  {
+    "id": "title0",
+    "text": "训练 actor 和 critic",
+    "marks": []
+  },
+  {
+    "id": "E1",
+    "text": "actor 是策略网络，critic 是价值网络。二者共享编码器，但输出头各自独立。",
+    "marks": []
+  },
+  {
+    "id": "E2",
+    "text": "令 $A_t = R_t - V(s_t)$。在计算策略损失之前，先将 values 从计算图中分离，使梯度不会通过这一项流入 critic。",
+    "marks": [
+      [
+        "code",
+        "values"
+      ]
+    ]
+  },
+  {
+    "id": "E3",
+    "text": "每次 rollout 后都更新 critic，但每四次 rollout 才更新一次 actor。critic 的预测用作估计 advantage 的基线。",
+    "marks": []
+  },
+  {
+    "id": "E4",
+    "text": "与动作无关的基线可以降低方差，同时不会使策略梯度估计产生偏差。它不必准确也能做到这一点。",
+    "marks": []
+  },
+  {
+    "id": "E5",
+    "text": "与 PPO 不同，这个 GRPO 实现从一组采样响应中估计相对 advantages，并且不训练单独的 critic。",
+    "marks": []
+  }
+]

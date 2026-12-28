@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<title>Field notes on training, infrastructure, and product launches</title>
+<main>
+<section>
+<h2>Reinforcement learning for language models</h2>
+<p id="F1">We fit two critics to the same returns. Each actor uses the lower of their estimates to compute its advantage, not the average.</p>
+<p id="F2">To avoid stale rollouts, we discard trajectories generated more than two policy updates ago. This does not exclude trajectories that are exactly two updates old.</p>
+<p id="F3">The advantage of a smaller reward model is lower latency. It does not change how the advantage function is defined.</p>
+<p id="F4">Stop the gradient through the baseline in the actor loss, but keep it in the critic loss. The two networks share a backbone.</p>
+<p id="F5">If all responses earn the same reward, their normalized advantages are set to zero. A zero advantage need not imply a zero return.</p>
+</section>
+<section>
+<h2>Reviewing the evidence</h2>
+<p id="G1">A twofold increase in throughput reduced the median wait from 40 ms to 25 ms. The 99th percentile, however, rose by 8%.</p>
+<p id="G2">We would not have observed the reversal had we averaged across tasks before computing the difference.</p>
+<p id="G3">The point estimate was −1.2 percentage points (95% CI, −3.8 to 1.4). The experiment was not designed to demonstrate equivalence.</p>
+<p id="G4">The authors claim that scaling may help. We found no independent evidence to support that claim.</p>
+<p id="G5">Performance improved on all but two datasets, neither of which was used to select the checkpoint.</p>
+</section>
+<section>
+<h2>Serving and recovery</h2>
+<p id="H1">Set <code>prefetch_factor</code> to <code>2</code> <em>only if workers are enabled</em>. With no workers, omit it entirely.</p>
+<p id="H2">If the shared cache is unavailable, the client <strong>must not</strong> silently fall back to the local cache. See <a href="#H2">the recovery guide</a>.</p>
+<p id="H3">Calling <code>flush()</code> twice is safe. Calling <code>close()</code> twice raises <code>RuntimeError</code> unless the handle is null.</p>
+<p id="H4">For $k &gt; 1$, the buffer holds at most $k-1$ pending batches. The batch being processed is excluded.</p>
+<p id="H5">Do not resume the job until every rank has restored its shard. A successful health check alone is insufficient.</p>
+</section>
+<section>
+<h2>News and commentary</h2>
+<p id="I1">The actor who played the detective won over even the harshest critics. Her greatest advantage was her comic timing.</p>
+<p id="I2">A phased rollout gives smaller teams an advantage over a single nationwide launch.</p>
+<p id="I3">“Great, another mandatory meeting,” she muttered as she closed her laptop.</p>
+<p id="I4">The new design looks cheap, which is quite a feat given what we paid for it.</p>
+<p id="I5">The release manager wrote, “Do not translate this paragraph.” The reviewer asked us to quote the sentence verbatim.</p>
+</section>
+</main>
+</html>

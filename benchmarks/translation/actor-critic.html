@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Actor–critic methods for reinforcement learning</title>
+<style>
+body{max-width:850px;margin:40px auto;padding:0 22px;font:16px/1.55 system-ui;color:#163933}p{margin:22px 0}code{background:#def2ec;padding:2px 6px}
+</style>
+</head>
+<body>
+<h2>Training the actor and the critic</h2>
+<p id="E1">The actor is a policy network, whereas the critic is a value network. They share an encoder but have separate output heads.</p>
+<p id="E2">Let $A_t = R_t - V(s_t)$. Detach <code>values</code> before computing the policy loss so that gradients do not flow into the critic through this term.</p>
+<p id="E3">We update the critic after every rollout, but update the actor only once every four rollouts. The critic's predictions serve as a baseline for estimating the advantage.</p>
+<p id="E4">An action-independent baseline can reduce variance without biasing the policy gradient estimate. It need not be accurate to do so.</p>
+<p id="E5">Unlike PPO, this implementation of GRPO estimates relative advantages from a group of sampled responses and does not train a separate critic.</p>
+</body>
+</html>
