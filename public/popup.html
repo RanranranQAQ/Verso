@@ -7,12 +7,21 @@
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
-    <header class="row between">
+    <header>
       <div class="brand" lang="en"><img src="mark.svg" alt="" />Verso</div>
-      <div class="row tools">
-        <span id="connection"></span>
-        <button class="icon" id="options" aria-label="设置" title="设置">
-          <svg viewBox="0 0 24 24">
+      <div class="tools">
+        <button id="desk" aria-label="文章研读" title="目录、术语与文章研读" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14" /></svg
+          >研读
+        </button>
+        <button id="pdf" title="双语 PDF 阅读器" aria-label="双语 PDF 阅读器">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 3h9l5 5v13H5zM14 3v6h5M8 13h8M8 17h5" /></svg
+          >PDF
+        </button>
+        <button id="options" aria-label="设置" title="设置">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 7h9m4 0h3M4 17h3m4 0h9" />
             <circle cx="15" cy="7" r="2.5" />
             <circle cx="9" cy="17" r="2.5" />
@@ -21,11 +30,32 @@
       </div>
     </header>
     <main>
-      <div class="language row">
-        <span>自动检测</span><svg viewBox="0 0 24 24"><path d="M2 12h19m-6-6 6 6-6 6" /></svg
-        ><span>简体中文</span>
+      <div class="translator">
+        <div class="language">
+          <span>自动检测</span>
+          <svg viewBox="0 0 34 20" aria-hidden="true"><path d="M2 10h29m-6-6 6 6-6 6" /></svg>
+          <span>简体中文</span>
+        </div>
+        <button class="primary" id="toggle" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              class="translate-icon"
+              d="M3 5h12M9 2v3m3 0c-.6 5-3.8 9.7-9 12M5 9c1 2.3 3 4.4 5.6 5.8M12 21l4.6-11L21 21m-7.4-4h5.8"
+            />
+            <path class="restore-icon" d="M4 5v6h6M4 11a8.2 8.2 0 1 1 2.1 7" />
+          </svg>
+          <span id="toggleLabel">翻译此页</span>
+          <kbd id="toggleKey" hidden aria-hidden="true"></kbd>
+        </button>
+        <button id="modelLink" aria-label="模型连接" title="管理模型连接">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m12 3 10 5-10 5L2 8l10-5ZM2 12l10 5 10-5M2 16l10 5 10-5" />
+          </svg>
+          <span id="connection"></span>
+          <span id="modelEffort" hidden></span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+        </button>
       </div>
-      <button class="primary" id="toggle" disabled>翻译此页</button>
       <div id="activity" hidden>
         <details id="metrics">
           <summary title="本页性能与用量" aria-description="查看本页性能与用量">
@@ -33,41 +63,81 @@
             <span id="tokens"></span>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
           </summary>
-          <div class="usage">
-            <strong>本页性能与用量</strong>
-            <div id="timing"></div>
-            <small
-              >耗时以毫秒计，并发请求分别累计。输入和输出以 token
-              计，已分别包含缓存输入和推理输出。</small
-            >
+          <div class="metric-fold">
+            <div class="metric-clip">
+              <div class="usage">
+                <div class="metric-strip">
+                  <div>首段耗时<strong id="firstTime"></strong></div>
+                  <div>模型请求<strong id="callCount"></strong></div>
+                  <div>缓存命中率<strong id="hitRate"></strong></div>
+                </div>
+                <div class="metric-tabs" role="group" aria-label="统计类型">
+                  <button id="amount" aria-pressed="true">模型用量</button>
+                  <button id="latency" aria-pressed="false">耗时明细</button>
+                </div>
+                <div id="timing"></div>
+                <small id="metricNote"></small>
+              </div>
+            </div>
           </div>
         </details>
-        <div id="failure" class="row between" hidden>
-          <span id="failed"></span><button id="retry" class="link">重试</button>
+        <div id="failure" class="row warn" hidden>
+          <span id="failed"></span>
+          <a
+            id="manageUsage"
+            href="https://chatgpt.com/settings/usage"
+            target="_blank"
+            rel="noreferrer"
+            hidden
+            >查看用量<svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 19 14-14M6 5h13v13" /></svg
+          ></a>
+          <button id="retry" class="link">重试</button>
         </div>
       </div>
       <div id="error" class="notice" role="alert" hidden></div>
-      <a
-        id="manageUsage"
-        href="https://chatgpt.com/settings/usage"
-        target="_blank"
-        rel="noreferrer"
-        hidden
-        >管理 ChatGPT 用量 ↗</a
-      >
       <div class="fields">
-        <div class="row between">
-          <span>显示方式</span>
+        <div class="setting">
+          <span class="setting-name">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="3" />
+              <path d="M12 4v16M6 9h3m-3 4h3m6-4h3m-3 4h3" />
+            </svg>
+            显示方式
+          </span>
           <div class="segments" role="group" aria-label="显示方式">
-            <button id="dual" aria-pressed="true">双语对照</button
-            ><button id="only" aria-pressed="false">仅译文</button>
+            <button id="dual" aria-pressed="true">双语对照</button>
+            <button id="only" aria-pressed="false">仅译文</button>
           </div>
         </div>
-        <div class="row between">
-          <label for="policy">此网站</label><button id="policy" disabled></button>
+        <div class="setting">
+          <label class="setting-name" for="hold">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M7 9V7a5 5 0 0 1 10 0v2M10 14V7a2 2 0 0 1 4 0v4l4 1a3 3 0 0 1 2 3l-1 4a3 3 0 0 1-3 2h-5a3 3 0 0 1-2.2-1L4 14a1.8 1.8 0 0 1 2.5-2.5L10 14Z"
+              />
+            </svg>
+            本站长按翻译
+          </label>
+          <input
+            id="hold"
+            type="checkbox"
+            role="switch"
+            disabled
+            title="按住原文 0.55 秒翻译该段，再次长按收起"
+          />
+        </div>
+        <div class="setting site-rule">
+          <div class="setting-name">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <ellipse cx="12" cy="12" rx="4.2" ry="9" />
+              <path d="M3 12h18" />
+            </svg>
+            <span id="site"></span>
+          </div>
+          <button id="policy" aria-label="此网站" disabled></button>
         </div>
       </div>
-      <div id="site" class="muted"></div>
     </main>
     <script src="popup.js"></script>
   </body>

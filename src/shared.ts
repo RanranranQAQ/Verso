@@ -63,13 +63,29 @@ export const DEFAULT_EFFORT = 'medium'
 export type Model = { id: string; name: string; efforts: string[]; defaultEffort: string }
 export type Mode = 'dual' | 'only'
 export type Appearance = 'line' | 'plain' | 'tint'
-export type Term = { source: string; target: string }
+export type Term = { source: string; target: string; scope?: string; bilingual?: boolean }
 export type Policy = 'auto' | 'manual' | 'never'
+export type Typography = {
+  font: 'inherit' | 'serif' | 'sans-serif'
+  size: number
+  line: number
+  opacity: number
+  gap: number
+}
 export type Settings = {
   engine: Engine
   connectionVersion: number
   chatgptModel: string
   effort: string
+  speed: 'normal' | 'fast' | 'ultrafast'
+  speedEffort: string
+  remember: boolean
+  onDemand: boolean
+  shortcuts: import('./shortcuts.ts').Bindings
+  figureGesture: 'shift' | 'direct'
+  adaptive: boolean
+  typography: Typography
+  contextAI: boolean
   apiBase: string
   apiModel: string
   apiKeyId: string
@@ -78,9 +94,11 @@ export type Settings = {
   mode: Mode
   appearance: Appearance
   hover: boolean
+  dictionary: boolean
   style: string
   terms: Term[]
   cache: boolean
+  holdSites: string[]
   rules: Record<string, Policy>
 }
 export const defaults: Settings = /* @__PURE__ */ makeDefaults()
@@ -90,6 +108,15 @@ function makeDefaults(): Settings {
     connectionVersion: 0,
     chatgptModel: DEFAULT_MODEL,
     effort: DEFAULT_EFFORT,
+    speed: 'normal',
+    speedEffort: '',
+    remember: false,
+    onDemand: false,
+    figureGesture: 'shift',
+    shortcuts: {},
+    adaptive: false,
+    typography: { font: 'inherit', size: 100, line: 165, opacity: 100, gap: 48 },
+    contextAI: false,
     apiBase: '',
     apiModel: '',
     apiKeyId: '',
@@ -98,6 +125,8 @@ function makeDefaults(): Settings {
     mode: 'dual',
     appearance: 'line',
     hover: false,
+    dictionary: true,
+    holdSites: [],
     cache: true,
     style: DEFAULT_STYLE,
     terms: [
@@ -113,14 +142,22 @@ export const MAX_CHARS = 8000
 export const BATCH_SIZE = 6
 export const STREAM_BATCH_SIZE = 10
 export type TokenUsage = { input: number; cached: number; output: number; reasoning: number }
-export type Block = { id: number; text: string; section?: string }
+export type Block = { prior?: string; id: number; text: string; section?: string; first?: string[] }
 export type ValidationEvent = {
   id: number
   attempt: number
   reason: string
   action: 'repaired' | 'retry' | 'failed'
 }
-export type BatchReply = {
+type Counters = {
+  lookups?: number
+  cacheHits?: number
+  estimated?: number
+  estimatedInput?: number
+  shared?: number
+}
+export type BatchReply = Counters & {
+  cancelled?: boolean
   translations: Block[]
   hits: number
   requests: number
@@ -130,9 +167,12 @@ export type BatchReply = {
   cacheMs: number
   modelMs: number
   error?: string
+  recoverable?: boolean
 }
 export type Display = Pick<Settings, 'mode' | 'appearance' | 'hover'>
-export type PageState = {
+export type PageState = Counters & {
+  busyMs?: number
+  single?: boolean
   mode?: Mode
   active: boolean
   error: string
@@ -187,8 +227,19 @@ export function connectionError(s: Settings, hasKey: boolean) {
   if (!(s.engine === 'api' ? s.apiModel : s.chatgptModel)) return '请在模型连接中选择翻译模型。'
   return ''
 }
-export function displayModel(s: Settings) {
+export function presetEffort(speed: Settings['speed'], levels: string[]) {
+  const choices =
+    speed === 'ultrafast'
+      ? ['ultrafast', 'none', 'minimal', 'fast', 'low']
+      : speed === 'fast'
+        ? ['fast', 'low', 'minimal', 'none']
+        : []
+  return choices.find((level) => levels.includes(level)) || ''
+}
+export function effectiveEffort(s: Settings) {
+  return (s.speed !== 'normal' && s.speedEffort) || s.effort
+}
+export function modelName(s: Settings) {
   if (s.engine === 'api') return s.apiModel
-  const model = s.chatgptModel === DEFAULT_MODEL ? 'GPT-6.3-Astra' : s.chatgptModel
-  return s.effort ? model + '-' + s.effort : model
+  return s.chatgptModel === DEFAULT_MODEL ? 'GPT-6.3-Astra' : s.chatgptModel
 }

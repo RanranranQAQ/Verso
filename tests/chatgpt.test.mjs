@@ -102,7 +102,12 @@ async function fixture(t, installedDir) {
       assert.equal(data.store, false)
       assert.equal(data.stream, true)
       assert.equal(data.text.format.strict, true)
-      assert.deepEqual(JSON.parse(data.input[0].content), request.input)
+      if (state.image)
+        assert.deepEqual(data.input[0].content, [
+          { type: 'input_text', text: JSON.stringify(request.input) },
+          { type: 'input_image', image_url: state.image, detail: 'high' },
+        ])
+      else assert.deepEqual(JSON.parse(data.input[0].content), request.input)
       const raw = JSON.stringify({ translations: [{ id: 1, text: '示例。' }] })
       const events = [...raw].map((delta) => ({ type: 'response.output_text.delta', delta }))
       if (state.limit)
@@ -374,4 +379,20 @@ test('订阅目录取可见项目并保序，严格校验模型和推理强度�
     (await f.call({ ...request, account, model: f.model, effort: '' })).error,
     'modelUnavailable',
   )
+})
+
+test('助手仅在主动提供图片时发送视觉输入', async (t) => {
+  const f = await fixture(t)
+  const { account } = await f.login()
+  f.image = 'data:image/jpeg;base64,/9j/2Q=='
+  assert.equal((await f.call({ ...request, account, image: f.image })).tokens, 14)
+})
+
+test('订阅助手按需转发未闭合的文本，再交付校验所需的完整行', async (t) => {
+  const f = await fixture(t)
+  const { account } = await f.login()
+  const result = await f.call({ ...request, account, drafts: true })
+  assert.equal(JSON.parse(result.content).translations[0].text, '示例。')
+  assert.deepEqual(f.events[0], { draft: { id: 1, text: '示' } })
+  assert.deepEqual(f.events.at(-1), { partial: { id: 1, text: '示例。' } })
 })

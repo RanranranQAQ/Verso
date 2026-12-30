@@ -1,11 +1,13 @@
 // Incrementally frame complete JSON objects in the translations array. A chunk
 // can end inside an escape, and braces and quotes may be part of the prose.
-export function translationStream(emit) {
+export function translationStream(emit, draft) {
   let depth = 0,
     quoted = false,
     escaped = false,
     start = -1,
     text = ''
+  let last = -1,
+    until = 0
   return (delta) => {
     const offset = text.length
     text += delta
@@ -31,5 +33,23 @@ export function translationStream(emit) {
         }
       }
     }
+    // Only the schema's id + text field can produce drafts. A split escape,
+    // surrogate, nested object, tool payload or another field cannot leak out.
+    if (!draft || start < 0 || depth !== 3 || !quoted || escaped || text.length - start > 36000) return
+    if (last === start && performance.now() < until) return
+    const header = /^\{\s*"id"\s*:\s*(-?\d+)\s*,\s*"text"\s*:\s*"/.exec(text.slice(start, start + 256))
+    if (!header || !Number.isSafeInteger(+header[1])) return
+    const raw = text.slice(start + header[0].length)
+    if (!raw || /\\u[\da-f]{0,3}$/i.test(raw)) return
+    let value
+    try {
+      value = JSON.parse('"' + raw + '"')
+    } catch {
+      return
+    }
+    if (!value || /[\uD800-\uDFFF]/u.test(value)) return
+    last = start
+    until = performance.now() + 30
+    draft({ id: +header[1], text: value })
   }
 }

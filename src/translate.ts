@@ -1,7 +1,10 @@
+import { stablePrefix } from './prefix.ts'
+import { estimateText } from './usage.ts'
+import { termForms } from './terms.ts'
+import { effectiveEffort } from './shared.ts'
 import {
   DEFAULT_STYLE,
   batchStyle,
-  keepEnglish,
   mlContext,
   errorText,
   type Block,
@@ -15,7 +18,7 @@ import { callApi, RequestError } from './api.ts'
 import { inlineTerm, marker, markerIssue, repairTerm } from './markers.ts'
 export { marker, validMarkers } from './markers.ts'
 
-export const PROMPT_VERSION = 19
+export const PROMPT_VERSION = 20
 export function sortedTerms(terms: Term[]) {
   return terms.filter((t) => t.source.trim()).sort((a, b) => b.source.length - a.source.length)
 }
@@ -48,35 +51,25 @@ function contentPrefix(context: string, sentence: string) {
   )
 }
 export function protector(terms: Term[], defaultContext?: { title: string }) {
-  const lookup = new Map(terms.map((t) => [t.source.toLowerCase(), t.target]))
-  // Only expand built-in entries left in keep-original mode. Respect explicit
-  // plurals and longer phrases. No general stemming of identifiers or verbs.
-  const forms: Term[] = []
-  for (const base of keepEnglish) {
-    if (lookup.get(base) !== '') continue
-    const plural = base + (base.endsWith('ch') ? 'es' : 's')
-    if (!lookup.has(plural)) forms.push({ source: plural, target: '' })
-  }
-  for (const [base, variants] of Object.entries({
-    token: ['tokens'],
-    tokenizer: ['tokenizers'],
-    'reward hacking': ['reward-hacking'],
-    logit: ['logits'],
-    logprob: ['logprobs', 'log-prob', 'log-probs'],
-    'kv cache': ['kv caches', 'kv-cache', 'kv-caches'],
-  })) {
-    if (lookup.get(base) !== '') continue
-    for (const source of variants) if (!lookup.has(source)) forms.push({ source, target: '' })
-  }
-  const pattern = sortedTerms([...terms, ...forms])
+  const expanded = termForms(terms)
+  const lookup = new Map(expanded.map((t) => [t.source.toLowerCase(), t.target]))
+  const pattern = sortedTerms(expanded)
     .map((t) => t.source.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
     .join('|')
   const regex = pattern ? new RegExp('(?<![a-z0-9_])(?:' + pattern + ')(?![a-z0-9_])', 'gi') : null
   return (block: Block) => {
     const values: string[] = []
     const hints: string[] = []
+    const first = new Set(block.first)
     function placeholder(match: string) {
-      const value = lookup.get(match.toLowerCase()) || match
+      const k = match.toLowerCase()
+      let value = lookup.get(k) || match
+      if (
+        first.delete(k) &&
+        value !== match &&
+        expanded.some((t) => t.bilingual && t.source.toLowerCase() === k)
+      )
+        value += '（' + match + '）'
       const key = '⟦T' + values.length + '⟧'
       hints.push(key + '=' + match + (value === match ? '' : ' → ' + value))
       values.push(value)
@@ -169,8 +162,9 @@ export function messages(
       blocks.map((b) => b.text).join(' '),
       [title, ...blocks.map((b) => b.section)].join(' '),
     ),
+    '专业语境中的模型名和英文技术术语保持原文，不加括号翻译。普通词义照常翻译，显式术语和用户指定译法优先。',
     items.some(({ text }) => text.includes('⟦')) &&
-      '逐段原样保留每个 ⟦…⟧ 一次，勿展开。C 为固定内容，T 为指定术语，hints 仅供理解。',
+      '逐段原样保留每个 ⟦…⟧ 一次，勿展开。C 为代码、公式或角标等固定内容，跟随其所属词句移动，勿拆开相邻角标。T 为指定术语，hints 仅供理解。',
     items.some((i) => i.phrases) &&
       '有 phrases 的条目需额外返回翻译后的 phrases。text 中用 ⟦F1⟧ 等代替整个条件，按中文语序前移，不重复条件内容。例如 {"id":2,"text":"⟦F1⟧，请退出。","phrases":{"F1":"仅在出错时"}}。',
     formatted &&
@@ -213,6 +207,34 @@ function restoreText(input: Protected, s: string, spacing: boolean) {
   }
   return text
 }
+// Only render markers that exist in the source, in the same scope. Open
+// emphasis may grow in place. Its provisional closing tags never reach storage.
+export function translationPrefix(input: Protected, raw: string, spacing = true) {
+  if (raw.length > input.text.length * 4 + 100) return ''
+  const s = stablePrefix(raw.trimStart().replace(tag, '⟦$1$2⟧'))
+  const stack: string[] = []
+  let end = s.length
+  for (const m of s.matchAll(/⟦([^⟧]*)⟧/g)) {
+    const id = m[1]
+    if (!/^(?:\/?\d+|[CT]\d+)$/.test(id)) {
+      end = m.index
+      break
+    }
+    if (id.startsWith('/')) {
+      if (stack.pop() !== id.slice(1)) return ''
+    } else if (/^\d/.test(id)) stack.push(id)
+  }
+  const complete =
+    s.slice(0, end) +
+    stack
+      .reverse()
+      .map((id) => '⟦/' + id + '⟧')
+      .join('')
+  const issue = markerIssue(input.text, complete)
+  if (issue && !issue.startsWith('missing-')) return ''
+  return restoreText(input, s.slice(0, end), spacing)
+}
+
 export function parseTranslations(
   content: string,
   inputs: Protected[],
@@ -321,9 +343,21 @@ export async function translateBatch(
   title: string,
   settings: Settings,
   signal: AbortSignal,
-  stats: Pick<BatchReply, 'requests' | 'tokens' | 'usage' | 'diagnostics' | 'error'>,
+  stats: Pick<
+    BatchReply,
+    | 'requests'
+    | 'tokens'
+    | 'estimated'
+    | 'estimatedInput'
+    | 'usage'
+    | 'diagnostics'
+    | 'error'
+    | 'recoverable'
+  >,
   onPartial?: (item: Block) => void,
   requestChatGPT = callChatGPT,
+  refine = false,
+  draft?: (item: Block) => void,
 ) {
   const protect = protector(settings.terms, settings.style === DEFAULT_STYLE ? { title } : undefined)
   const translations: Block[] = []
@@ -341,36 +375,64 @@ export async function translateBatch(
     previewed.add(row.id)
     onPartial(row)
   }
+  if (pending.length) translations.forEach(preview)
   // A completed batch may have a few invalid rows. Give only those rows one
-  // more attempt. Transport errors never trigger an extra subscription request.
+  // more attempt. A transient transport failure shares this same retry budget.
   for (let attempt = 0; pending.length && attempt < 2; attempt++) {
     signal.throwIfAborted()
+    const streamed = new Map<number, Block>()
     const chat = messages(pending, settings.style, title, subscription || attempt > 0, attempt > 0)
+    if (refine)
+      chat[0].content +=
+        '\n请逐句精译。先核对术语、指代、逻辑和数字，再用自然的中文表达。只输出最终译文，严格核对所有格式标记。'
+    const accept = (row: Block, writing = false) => {
+      if (signal.aborted || previewed.has(row.id)) return
+      const original = pending.find((p) => p.id === row.id)
+      if (!original) return
+      if (writing) {
+        if (draft) {
+          const text = translationPrefix(original, row.text, settings.style === DEFAULT_STYLE)
+          if (text) draft({ id: row.id, text })
+        }
+        return
+      }
+      if (!onPartial) return
+      const [accepted] = parseTranslations(
+        JSON.stringify({ translations: [row] }),
+        [original],
+        settings.style === DEFAULT_STYLE,
+      )
+      if (accepted) {
+        streamed.set(accepted.id, accepted)
+        preview(accepted)
+      }
+    }
     try {
       stats.requests++
       const reply = subscription
-        ? await requestChatGPT(
+        ? await requestChatGPT(chat, signal, accept, {
+            chatgptAccount: settings.chatgptAccount,
+            chatgptModel: settings.chatgptModel,
+            effort: effectiveEffort(settings),
+          })
+        : await callApi(
+            settings.apiBase,
+            key,
+            settings.apiModel,
             chat,
             signal,
-            (row) => {
-              if (!onPartial || signal.aborted) return
-              const original = pending.find((p) => p.id === row.id)
-              if (!original) return
-              const [accepted] = parseTranslations(
-                JSON.stringify({ translations: [row] }),
-                [original],
-                settings.style === DEFAULT_STYLE,
-              )
-              if (accepted) preview(accepted)
-            },
-            {
-              chatgptAccount: settings.chatgptAccount,
-              chatgptModel: settings.chatgptModel,
-              effort: settings.effort,
+            draft || (onPartial && pending.length > 1) ? accept : undefined,
+            () => {
+              stats.requests++
             },
           )
-        : await callApi(settings.apiBase, key, settings.apiModel, chat, signal)
-      stats.tokens += reply.tokens
+      const reported = reply.tokens || (reply.usage ? reply.usage.input + reply.usage.output : 0)
+      if (reported > 0) stats.tokens += reported
+      else {
+        const input = estimateText(chat.map((m) => m.content).join('\n'))
+        stats.estimatedInput = (stats.estimatedInput || 0) + input
+        stats.estimated = (stats.estimated || 0) + input + estimateText(reply.content)
+      }
       if (reply.usage) {
         stats.usage ??= { input: 0, cached: 0, output: 0, reasoning: 0 }
         for (const k of ['input', 'cached', 'output', 'reasoning'] as const)
@@ -396,9 +458,32 @@ export async function translateBatch(
       if (!attempt && pending.length) valid.forEach(preview)
     } catch (e) {
       signal.throwIfAborted()
-      if (e instanceof RequestError && e.retryable && !attempt) {
-        await new Promise((resolve) => setTimeout(resolve, 900 + Math.random() * 300))
-        continue
+      if (e instanceof RequestError && e.retryable) {
+        // Completed, structurally validated rows survive a broken stream.
+        translations.push(...streamed.values())
+        pending = pending.filter(({ id }) => !streamed.has(id))
+        if (!pending.length) break
+        if (!attempt) {
+          stats.diagnostics ??= []
+          for (const { id } of pending)
+            stats.diagnostics.push({ id, attempt: 1, reason: 'transport', action: 'retry' })
+          await new Promise<void>((resolve, reject) => {
+            const stop = () => {
+              clearTimeout(timer)
+              reject(signal.reason)
+            }
+            const timer = setTimeout(
+              () => {
+                signal.removeEventListener('abort', stop)
+                resolve()
+              },
+              900 + Math.random() * 300,
+            )
+            signal.addEventListener('abort', stop, { once: true })
+          })
+          continue
+        }
+        stats.recoverable = true
       }
       if (attempt && stats.diagnostics) {
         for (const { id } of pending)

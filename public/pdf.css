@@ -1,0 +1,308 @@
+header,
+.controls,
+.columns {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  padding: 12px 3vw;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  flex-wrap: wrap;
+}
+header .brand {
+  font-size: 23px;
+}
+#name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+  min-width: 70px;
+  margin: 0 16px;
+  color: var(--muted);
+}
+#prev,
+#next {
+  font-size: 20px;
+  padding: 0 10px;
+}
+#pages {
+  margin-right: 5px;
+  color: var(--muted);
+}
+#layout,
+#index {
+  border: 1px solid var(--stroke);
+  border-radius: 8px;
+  color: var(--ink);
+  background: var(--surface);
+  font: inherit;
+  padding: 9px;
+}
+#index {
+  width: 62px;
+  text-align: center;
+}
+main {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 0 3vw 15vh;
+}
+#welcome {
+  padding: 68px 28px 48px;
+  margin: 14vh auto 20px;
+  text-align: center;
+  background: var(--surface);
+  border-radius: 20px;
+  max-width: 600px;
+  border: 1px dashed var(--stroke);
+}
+#welcome img {
+  width: 58px;
+  margin-bottom: 18px;
+}
+#welcome h1 {
+  font-size: 26px;
+}
+#welcome p {
+  line-height: 1.7;
+  margin: 18px auto;
+  color: var(--muted);
+  max-width: 390px;
+}
+#welcome .muted {
+  margin-top: 30px;
+  font-size: 13px;
+}
+#paper {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  overflow: hidden;
+}
+#message {
+  padding: 14px 4px;
+  font-size: 13px;
+  color: var(--accent);
+  text-align: center;
+  line-height: 1.5;
+}
+.columns,
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0;
+}
+.columns {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--muted);
+}
+.columns span {
+  padding-inline: 2.4vw;
+}
+.pair {
+  position: relative;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+}
+.pair:hover,
+.pair:focus-within {
+  background: var(--paper);
+}
+.pair > p,
+.pair .translated {
+  padding: 15px 2.4vw;
+}
+.pair > p {
+  font:
+    18px/1.65 Georgia,
+    serif;
+}
+.pair .translated {
+  border-inline-start: 1px solid var(--line);
+  white-space: pre-wrap;
+}
+.explain {
+  position: absolute;
+  right: 5px;
+  bottom: 2px;
+  color: var(--accent);
+  background: var(--surface);
+  padding: 3px 8px;
+  min-height: 24px;
+  font-size: 12px;
+  opacity: 0;
+  transition: opacity 0.14s;
+}
+.pair:hover .explain,
+.pair:focus-within .explain,
+.pair:has(aside) .explain {
+  opacity: 1;
+}
+aside {
+  grid-column: 1/-1;
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  text-align: left;
+  line-height: 1.75;
+  margin: 6px 2.4vw 24px;
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 14px;
+}
+figure {
+  margin: 0 auto;
+  padding: 14px 0;
+  max-width: 95%;
+  text-align: center;
+  position: relative;
+}
+figure canvas {
+  max-width: 100%;
+  height: auto;
+  border-radius: 3px;
+}
+figure.math .explain {
+  opacity: 1;
+  position: static;
+  display: block;
+  margin: 0 auto;
+}
+figure.math .selectable {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+}
+.selectable span {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: transparent;
+  overflow: hidden;
+  white-space: nowrap;
+  cursor: text;
+}
+.selectable span::selection {
+  background: #b9597855;
+}
+#facsimile canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 1020px;
+  margin: auto;
+}
+#rows {
+  padding: 12px 0 25px;
+}
+.pair.pending .translated:empty::after {
+  content: '';
+  display: block;
+  background: linear-gradient(100deg, var(--track) 30%, var(--wash), var(--track) 70%);
+  background-size: 230% 100%;
+  height: 14px;
+  width: 76%;
+  margin-top: 8px;
+  border-radius: 6px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pair.pending .translated:empty::after {
+    animation: move 1.4s linear infinite;
+  }
+  @keyframes move {
+    to {
+      background-position: -230% 0;
+    }
+  }
+}
+@media (max-width: 820px) {
+  header {
+    position: static;
+  }
+  .controls {
+    order: 3;
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .pair > p,
+  .pair .translated {
+    padding: 12px;
+    font-size: 15px;
+  }
+  .explain {
+    position: static;
+    opacity: 1;
+    justify-self: start;
+    margin-left: 12px;
+  }
+}
+
+aside strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--accent);
+  margin-bottom: 10px;
+}
+aside svg {
+  width: 17px;
+  height: 17px;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  fill: none;
+  stroke-linejoin: round;
+}
+aside p {
+  margin: 0;
+  text-wrap: pretty;
+}
+aside p + p {
+  margin-top: 7px;
+}
+aside p:first-child:has(+ p) {
+  font-size: 15px;
+  font-weight: 600;
+}
+aside p b {
+  color: var(--accent);
+  margin-right: 8px;
+  font-size: 12px;
+}
+aside .skeleton span {
+  display: block;
+  height: 10px;
+  background: linear-gradient(100deg, var(--track) 30%, var(--wash), var(--track) 70%) 0 0/230% 100%;
+  border-radius: 6px;
+  margin: 10px 0;
+}
+aside .skeleton span:last-child {
+  width: 55%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  aside .skeleton span {
+    animation: move 1.4s linear infinite;
+  }
+  aside {
+    transition:
+      opacity 0.18s,
+      transform 0.18s;
+  }
+  @starting-style {
+    aside {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+  }
+}

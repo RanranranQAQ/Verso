@@ -278,7 +278,17 @@ async function translate(account, request, send, http, dir) {
         store: false,
         stream: true,
         instructions,
-        input: [{ role: 'user', content: JSON.stringify(request.input) }],
+        input: [
+          {
+            role: 'user',
+            content: request.image
+              ? [
+                  { type: 'input_text', text: JSON.stringify(request.input) },
+                  { type: 'input_image', image_url: request.image, detail: 'high' },
+                ]
+              : JSON.stringify(request.input),
+          },
+        ],
         text: { format: { type: 'json_schema', name: 'translation_result', strict: true, schema } },
       }),
     },
@@ -286,9 +296,16 @@ async function translate(account, request, send, http, dir) {
   )
   if (!response.ok) denied(response.status, (await response.json().catch(() => ({})))?.error?.code)
   const ids = new Set(request.input.items.map((i) => i.id))
-  const frame = translationStream((partial) => {
-    if (request.stream && ids.delete(partial.id)) send({ partial })
-  })
+  const frame = translationStream(
+    (partial) => {
+      if (request.stream && ids.delete(partial.id)) send({ partial })
+    },
+    request.stream && request.drafts === true
+      ? (draft) => {
+          if (ids.has(draft.id)) send({ draft })
+        }
+      : undefined,
+  )
   let completed,
     content = ''
   const parser = createParser({

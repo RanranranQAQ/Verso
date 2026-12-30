@@ -4,8 +4,17 @@ import { chromium } from 'playwright'
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 
-const js = await readFile(new URL('../../dist/content.js', import.meta.url), 'utf8')
-const browser = await chromium.launch({ channel: 'chromium' })
+const js = (
+  await Promise.all(
+    ['reading-ui', 'research', 'paired', 'actions', 'content'].map((name) =>
+      readFile(new URL('../../dist/' + name + '.js', import.meta.url), 'utf8'),
+    ),
+  )
+).join('\n;')
+const browser = await chromium.launch({
+  channel: 'chromium',
+  executablePath: process.env.VERSO_TEST_BROWSER,
+})
 const labels = ['episode duration', 'source network', 'full matrix']
 const keys = ['reference run', 'new run', 'end point']
 const note = 'The secondary sample was larger.'

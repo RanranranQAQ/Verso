@@ -1,7 +1,7 @@
 {
   "name": "verso",
   "private": true,
-  "version": "0.6.0",
+  "version": "0.12.7-local",
   "type": "module",
   "engines": {
     "node": ">=22.18"
@@ -11,6 +11,7 @@
     "setup:astra": "node scripts/install-native.mjs",
     "build": "tsc --noEmit && node scripts/build.mjs",
     "test": "node --test tests/*.test.mjs",
+    "test:reading": "npm run build && node tests/browser.mjs --research && node tests/surfaces.mjs && node tests/restore-browser.mjs && node tests/image-restore.mjs && node tests/reading-interactions.mjs && node tests/formula-browser.mjs && node tests/experiment-browser.mjs && node tests/evidence-browser.mjs && node tests/words-browser.mjs && node tests/terms-browser.mjs && node tests/language-browser.mjs && node tests/checks-browser.mjs && node tests/paper-browser.mjs && node tests/photo-browser.mjs && node tests/history-browser.mjs && node tests/zotero-browser.mjs && node tests/prefetch-browser.mjs && node tests/schedule-browser.mjs && node tests/usage-browser.mjs && node tests/motion-browser.mjs && node tests/shortcuts-browser.mjs && node tests/desk-browser.mjs && node tests/stream-browser.mjs",
     "e2e": "npm run build && node tests/browser.mjs",
     "benchmark": "npm run build && node tests/browser.mjs --benchmark",
     "check": "npm test && npm run e2e && node benchmarks/translation/article-structure.mjs --check",
@@ -20,12 +21,15 @@
     "@resvg/resvg-js": "^2.6.2",
     "@types/chrome": "^0.3.10",
     "esbuild": "^0.28.2",
+    "pdf-lib": "1.17.1",
     "playwright": "^1.66.1",
     "prettier": "^3.10.3",
     "typescript": "^5.9.3"
   },
   "dependencies": {
     "eventsource-parser": "3.1.2",
-    "jose": "6.3.1"
+    "jose": "6.3.1",
+    "katex": "^0.16.33",
+    "pdfjs-dist": "6.5.438"
   }
 }

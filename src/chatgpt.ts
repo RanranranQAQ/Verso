@@ -1,3 +1,4 @@
+import { RequestError } from './api.ts'
 import type { Block, TokenUsage, Settings, Model } from './shared.ts'
 type Response = { content: string; tokens: number; usage?: TokenUsage }
 const directErrors: Record<string, string> = {
@@ -81,18 +82,19 @@ export function accountRequest(
 export function callChatGPT(
   chat: { content: string }[],
   signal: AbortSignal,
-  onPartial: ((row: Block) => void) | undefined,
+  onPartial: ((row: Block, draft?: boolean) => void) | undefined,
   {
     chatgptAccount: account,
     chatgptModel: model,
     effort,
   }: Pick<Settings, 'chatgptAccount' | 'chatgptModel' | 'effort'>,
+  image?: string,
 ) {
   if (!account) throw Error(directErrors.signedOut)
   signal.throwIfAborted()
   return new Promise<Response>((resolve, reject) => {
     const port = chrome.runtime.connectNative('local.chengyi.astra')
-    const timer = setTimeout(() => finish(Error(directErrors.timeout)), 105000)
+    const timer = setTimeout(() => finish(new RequestError(directErrors.timeout, true)), 105000)
     function abort() {
       finish(signal.reason)
     }
@@ -116,13 +118,19 @@ export function callChatGPT(
       )
     })
     port.onMessage.addListener((msg) => {
-      if (msg?.partial) {
-        const { id, text } = msg.partial
-        if (Number.isSafeInteger(id) && typeof text === 'string') onPartial?.({ id, text })
+      if (done) return
+      if (msg?.partial || msg?.draft) {
+        const { id, text } = msg.partial ?? msg.draft
+        if (Number.isSafeInteger(id) && typeof text === 'string') onPartial?.({ id, text }, !!msg.draft)
         return
       }
       if (typeof msg?.content !== 'string' || !Number.isSafeInteger(msg.tokens) || msg.tokens < 0)
-        return finish(Error(directErrors[msg?.error] || missing))
+        return finish(
+          new RequestError(
+            directErrors[msg?.error] || missing,
+            ['connection', 'response', 'unavailable', 'timeout', 'format'].includes(msg?.error),
+          ),
+        )
       if (
         msg.usage &&
         !['input', 'cached', 'output', 'reasoning'].every(
@@ -139,6 +147,8 @@ export function callChatGPT(
         model,
         effort,
         stream: true,
+        drafts: !!onPartial,
+        ...(image ? { image } : {}),
         instructions: chat[0].content,
         input: JSON.parse(chat[1].content),
       })
