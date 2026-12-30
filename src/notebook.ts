@@ -8,7 +8,7 @@ export type Note = {
   tags?: string[]
   review?: Review
   color?: Color
-  anchor?: { prefix: string; suffix: string }
+  anchor?: { prefix: string; suffix: string; place?: string; offset?: number }
   id: string
   word: string
   meaning: string
@@ -93,6 +93,22 @@ export async function changeNote(id: string, note?: string) {
   await chrome.storage.local.set({ notebook: notes })
   if (note === undefined && item.kind === 'image') await removePhoto(item.id)
 }
+export function sameHighlight(n: Note, data: Partial<Note>) {
+  const a = n.anchor,
+    b = data.anchor
+  return (
+    n.kind === 'highlight' &&
+    n.word === data.word?.trim() &&
+    n.example === data.example?.trim().slice(0, 16000) &&
+    n.section === (data.section || '').trim().slice(0, 180) &&
+    !!a &&
+    !!b &&
+    a.prefix === b.prefix.trim().slice(0, 150) &&
+    a.suffix === b.suffix.trim().slice(0, 150) &&
+    a.place === b.place &&
+    a.offset === b.offset
+  )
+}
 export async function bookmark(data: Partial<Note>, url: string) {
   if (data.kind === 'image') throw Error('请从图片卡片收藏。')
   const notes = await getNotes()
@@ -104,9 +120,11 @@ export async function bookmark(data: Partial<Note>, url: string) {
     (n) =>
       n.word === word &&
       n.example === example &&
-      n.url === url &&
-      (n.kind || 'word') === (data.kind || 'word'),
+      (data.kind === 'highlight' ? n.url.split('#')[0] === url.split('#')[0] : n.url === url) &&
+      (n.kind || 'word') === (data.kind || 'word') &&
+      (data.kind !== 'highlight' || sameHighlight(n, data)),
   )
+  if (data.kind === 'highlight' && data.id && old?.id !== data.id) throw Error('批注已变动，请重新选择')
   const item: Note = {
     kind: data.kind || 'word',
     word,
@@ -116,10 +134,18 @@ export async function bookmark(data: Partial<Note>, url: string) {
     title: trim(data.title, 240) || url,
     section: trim(data.section, 180),
     translation: trim(data.translation, 16000),
-    note: data.note === undefined ? old?.note || '' : trim(data.note, 8000),
+    note:
+      data.note === undefined || (data.kind === 'highlight' && !data.id && !data.note?.trim())
+        ? old?.note || ''
+        : trim(data.note, 8000),
     ...(data.color && colors.includes(data.color) && { color: data.color }),
     ...(data.anchor && {
-      anchor: { prefix: trim(data.anchor.prefix, 150), suffix: trim(data.anchor.suffix, 150) },
+      anchor: {
+        prefix: trim(data.anchor.prefix, 150),
+        suffix: trim(data.anchor.suffix, 150),
+        ...(data.anchor.place && { place: trim(data.anchor.place, 16) }),
+        ...(Number.isSafeInteger(data.anchor.offset) && { offset: data.anchor.offset }),
+      },
     }),
     id: old?.id || crypto.randomUUID(),
     time: old?.time || Date.now(),

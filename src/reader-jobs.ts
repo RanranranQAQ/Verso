@@ -3,6 +3,7 @@ import { errorText, rpc, type BatchReply, type PageState } from './shared.ts'
 import { stream } from './stream-port.ts'
 import { appendInk, fade } from './flow.ts'
 import { marker } from './markers.ts'
+import { localKey, paragraphPlace } from './local-key.ts'
 import { literal } from './inline.ts'
 
 type Job = { work: Work[]; priority: number; job: number }
@@ -149,8 +150,16 @@ export class ReaderJobs {
     const r = this.reader
     this.active.delete(job)
     this.change(job, -1)
-    for (const { el, id } of job.work) {
+    for (const row of job.work) {
+      const { el, id } = row
       if (r.inFlight.get(el) !== id) continue
+      const text = r.previews.get(id)
+      if (text && el.isConnected) {
+        // Only fully framed and validated rows enter previews. Drafts still
+        // go through release(), and the worker owns persistent caching.
+        r.complete([row], [{ id, text }])
+        continue
+      }
       r.release(el)
       if (el.isConnected) {
         r.marked.add(el)
@@ -185,9 +194,28 @@ export class ReaderJobs {
           connectionVersion: r.connectionVersion,
           run: r.run,
           title: document.title.replace(literal, ' ').slice(0, 150),
-          blocks: work.map((row) => r.tools.paper.block(row)),
+          blocks: work.map((row) => {
+            const { el, input } = row
+            // Never put raw code or formula contents into a model request.
+            row.revision ??= localKey(
+              JSON.stringify([
+                paragraphPlace(el),
+                row.section || (manual ? globalThis.versoResearch.section(el).slice(0, 100) : ''),
+                input.parts
+                  .filter((p) => p.kind === 'fixed')
+                  .map(({ node, script }) => [
+                    node.nodeName,
+                    node.textContent,
+                    script,
+                    node instanceof Element ? node.getAttribute('alttext') : null,
+                  ]),
+              ]),
+            )
+
+            return { ...r.tools.paper.block(row), revision: row.revision }
+          }),
         },
-        (text, id, draft) => {
+        (text, id, draft, prior) => {
           if (id === undefined || !s.active || job.priority < 0) return
           const row = work.find((w) => w.id === id)
           if (!row) return
@@ -195,7 +223,7 @@ export class ReaderJobs {
           else {
             const restore = this.drafts.has(id) ? r.viewport.anchor() : undefined
             this.clear(id)
-            r.preview(r.run, [{ id, text }])
+            r.preview(r.run, [{ id, text, prior }])
             restore?.()
           }
         },

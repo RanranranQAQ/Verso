@@ -29,6 +29,9 @@ const server = createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/event-stream' })
     frames.push({
       data,
+      get closed() {
+        return res.destroyed
+      },
       send(content) {
         res.write('data: ' + JSON.stringify({ choices: [{ delta: { content } }] }) + '\n\n')
       },
@@ -219,6 +222,221 @@ try {
   assert.equal(await dest.locator('math').count(), 1)
   assert.match(await dest.textContent(), /下一项。/)
   console.log('PASS PDF early math, skeleton removal and retained typesetting after final reply')
+  const itemsOf = (job) => JSON.parse(job.data.messages[1].content).items
+  const finish = (job, render) =>
+    job.finish(
+      JSON.stringify({
+        translations: itemsOf(job).map((item) => ({ id: item.id, text: render(item) })),
+      }),
+    )
+  const patch = (patch) => send({ action: 'save', patch })
+  const originalTerms = (await send({ action: 'info' })).settings.terms
+  const replaceTerm = (source, target) => patch({ terms: [...originalTerms, { source, target }] })
+  const nextJob = async (n) => {
+    await until(() => frames[n])
+    return frames[n]
+  }
+
+  // Cancel an open PDF stream, then invalidate the replacement mid-response.
+  await replaceTerm('model', '新版模型')
+  const pending = await nextJob(4)
+  const prefixFor = (job) => '{"translations":[{"id":' + itemsOf(job)[0].id + ',"text":"'
+  pending.send(prefixFor(pending) + '⟦T0⟧ 使用 ⟦C1⟧ 选择')
+  await until(async () => (await dest.getAttribute('aria-busy')) === 'true')
+  await pdf.locator('#translate').click()
+  await until(() => pending.closed)
+  assert.equal(await dest.textContent(), '')
+  await pdf.locator('#translate').click()
+  const resumed = await nextJob(5)
+  resumed.send(prefixFor(resumed) + '⟦T0⟧ 使用 ⟦C1⟧ 暂存')
+  await until(async () => (await dest.getAttribute('aria-busy')) === 'true')
+  await replaceTerm('model', '最新模型')
+  const corrected = await nextJob(6)
+  await until(() => resumed.closed)
+  finish(corrected, () => '⟦T0⟧ 使用 ⟦C1⟧ 预测。')
+  await until(async () => (await dest.textContent()).includes('最新模型'))
+  await pdf.locator('#translate').click()
+  assert.match(await dest.textContent(), /最新模型/)
+  await pdf.close()
+  console.log(
+    'PASS PDF immediate pause, resume, glossary invalidation and preservation of finished text',
+  )
+
+  await page.bringToFront()
+  const article = (html) =>
+    page.evaluate((body) => {
+      document.querySelector('article').innerHTML = body
+    }, html)
+  await page.reload()
+  await article(
+    '<p>The first paragraph discusses decoding in depth.</p><p>The second paragraph compares the decoder layers.</p><div style="height:6000px"></div>',
+  )
+  await invoke('toggle')
+  const scroll = await nextJob(7)
+  assert.equal(itemsOf(scroll).length, 2)
+  scroll.send(
+    prefixFor(scroll) + '第一段讨论解码。"},{"id":' + itemsOf(scroll)[1].id + ',"text":"第二段',
+  )
+  const first = page.locator('p').first().locator('[data-chengyi-result]')
+  await first.waitFor()
+  await page.evaluate(() => scrollTo(0, 4200))
+  await until(() => scroll.closed)
+  assert.equal(await first.textContent(), '第一段讨论解码。')
+  await page.evaluate(() => scrollTo(0, 0))
+  const back = await nextJob(8)
+  assert.deepEqual(
+    itemsOf(back).map((i) => i.text),
+    [itemsOf(scroll)[1].text],
+  )
+  finish(back, () => '第二段比较解码器。')
+  await until(async () => (await page.locator('[data-chengyi-result]').count()) === 2)
+  console.log('PASS scrolling away preserves a validated row and only requeues the draft')
+
+  const codeRows =
+    '<h2>Source architecture</h2><p>The decoder reads <code>foo()</code> before the next step.</p><p>The decoder reads <code>bar()</code> before the next step.</p><h2>Target architecture</h2><p>The decoder reads <code>foo()</code> before the next step.</p>'
+  const startCode = async () => {
+    await page.reload()
+    await article(codeRows)
+    await invoke('toggle')
+  }
+  await worker.evaluate(async (url) => {
+    const text = 'The decoder reads ⟦C1⟧ before the next step.'
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(url + '\n' + text))
+    const key =
+      'revision:' + Array.from(new Uint8Array(bytes), (v) => v.toString(16).padStart(2, '0')).join('')
+    await chrome.storage.local.set({ [key]: { text: '旧版读取 ⟦C1⟧。', prior: '原译 ⟦C1⟧。' } })
+  }, page.url())
+  await startCode()
+  const codeJob = await nextJob(9)
+  const codeItems = itemsOf(codeJob)
+  assert.equal(codeItems.filter((i) => i.text.includes('decoder')).length, 2)
+  assert(!JSON.stringify(codeItems).includes('foo()'))
+  finish(codeJob, (i) => (i.text.includes('decoder') ? '解码器读取 ⟦C1⟧。' : '架构'))
+  const results = page.locator('p [data-chengyi-result]')
+  await until(async () => (await results.count()) === 3)
+  const shadow = async (layer, action, value) =>
+    worker.evaluate(
+      async ([tabId, layer, action, value]) =>
+        (
+          await chrome.scripting.executeScript({
+            target: { tabId },
+            args: [layer, action, value],
+            func: (name, action, value) => {
+              const host = document.querySelector(
+                name === 'dictionary' ? '[data-verse-dictionary]' : '[data-verse-layer="' + name + '"]',
+              )
+              if (!host) return null
+              const root = chrome.dom.openOrClosedShadowRoot(host)
+              if (!action) return root.textContent
+              if (action === 'field') return root.querySelector('textarea')?.value
+              const field = root.querySelector('textarea')
+              if (value) {
+                field.value = value
+                field.dispatchEvent(new Event('input'))
+              }
+              const button = [...root.querySelectorAll('button')].find(
+                (b) =>
+                  (b.textContent.includes(action) || b.ariaLabel === action) && !b.hidden && !b.disabled,
+              )
+              if (!button) return false
+              button.click()
+              return true
+            },
+          })
+        )[0].result,
+      [tabId, layer, action || '', value || ''],
+    )
+  assert.equal(await results.first().textContent(), '解码器读取 foo()。')
+  await results.first().dblclick()
+  await until(() => shadow('译文修订', '载入旧版修订'))
+  assert.equal(await shadow('译文修订', 'field'), '旧版读取 ⟦C1⟧。')
+  assert.equal(await results.first().textContent(), '解码器读取 foo()。')
+  await until(() => shadow('译文修订', '保存修订', '源端解码器读取 ⟦C1⟧。'))
+  await until(async () => (await results.first().textContent()).includes('源端'))
+  await startCode()
+  await until(async () => (await results.count()) === 3)
+  assert.deepEqual(await results.allTextContents(), [
+    '源端解码器读取 foo()。',
+    '解码器读取 bar()。',
+    '解码器读取 foo()。',
+  ])
+  await results.first().dblclick()
+  await until(() => shadow('译文修订', '撤销修订'))
+  await until(async () => !(await results.first().textContent()).includes('源端'))
+  assert.equal(frames.length, 10)
+  console.log('PASS per-occurrence code revisions, independent undo and shared automatic translations')
+
+  await send({ action: 'holdSetting', site: 'http://127.0.0.1', enabled: true })
+  await patch({ onDemand: true, terms: originalTerms })
+  await page.reload()
+  await article('<p>The <strong>decoder</strong> uses the first layer to predict the next item.</p>')
+  const strong = page.locator('strong').first()
+  await page.waitForTimeout(500)
+  await strong.hover()
+  finish(await nextJob(10), () => '解码器预测下一项。')
+  await until(async () => (await shadow('句子翻译'))?.includes('解码器'))
+  await page.mouse.move(0, 0)
+  await replaceTerm('decoder', '译码模块')
+  await strong.hover()
+  finish(await nextJob(11), () => '⟦T0⟧ 预测下一项。')
+  await until(async () => (await shadow('句子翻译'))?.includes('译码模块'))
+  await page.mouse.move(0, 0)
+  await until(async () => !(await shadow('句子翻译')))
+  await strong.hover()
+  await until(async () => (await shadow('句子翻译'))?.includes('译码模块'))
+  assert.equal(frames.length, 12)
+  console.log('PASS hover cache is refreshed once after a glossary edit')
+  await patch({ onDemand: false, contextAI: false })
+  await page.route('**/highlight', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><style>article{margin:130px;font:22px Georgia}</style><article><p>The first <strong>model</strong> evaluates the second <strong>model</strong>.</p></article>',
+    }),
+  )
+  await page.goto(url + '/highlight')
+  await page.waitForTimeout(500)
+  const editMark = async (i) => {
+    await page.locator('strong').nth(i).dblclick()
+    await until(() => shadow('dictionary', '高亮与批注'))
+    await until(() => shadow('高亮与批注'))
+  }
+  for (const [i, note] of ['第一处', '第二处'].entries()) {
+    await editMark(i)
+    await until(() => shadow('高亮与批注', '保存', note))
+    await until(async () => !(await shadow('高亮与批注')))
+  }
+  await page.reload()
+  await until(() => page.evaluate(() => CSS.highlights.get('verso-note-amber')?.size === 2))
+  assert.deepEqual(
+    await page.evaluate(() =>
+      [...CSS.highlights.get('verso-note-amber')]
+        .map((r) => [...document.querySelectorAll('strong')].indexOf(r.startContainer.parentElement))
+        .sort(),
+    ),
+    [0, 1],
+  )
+  await editMark(0)
+  await until(async () => (await shadow('高亮与批注', 'field')) === '第一处')
+  console.log('PASS repeated highlights restore at distinct offsets and reopen with their saved notes')
+  // An interrupted non-answer must never reach the page or survive a reload.
+  await page.goto(url + '/cut')
+  const retryArticle = async () => {
+    await article('<p>A fresh paragraph with no previously cached response.</p>')
+    await invoke('toggle')
+  }
+  await retryArticle()
+  const cut = await nextJob(12)
+  cut.send('{"metadata":{"example":{"id":' + itemsOf(cut)[0].id + ',"text":"示例占位"}},')
+  await until(() => cut.closed)
+  const recovered = await nextJob(13)
+  assert.doesNotMatch(await page.locator('article').textContent(), /示例占位/)
+  finish(recovered, () => '重试返回的正文。')
+  await until(async () => (await page.locator('article').textContent()).includes('重试返回的正文'))
+  await page.reload()
+  await retryArticle()
+  await until(async () => (await page.locator('article').textContent()).includes('重试返回的正文'))
+  assert.equal(frames.length, 14)
+  console.log('PASS malformed stream never renders or enters the cache, valid retry survives reload')
   assert.deepEqual(errors, [])
   console.log('PASS early explanation, incremental rich text and MathML, no metadata, reduced motion')
 } finally {

@@ -1,3 +1,4 @@
+import { invalidOutput } from './prefix.ts'
 import { termRenderer } from './terms.ts'
 import type { Term, Block } from './shared.ts'
 
@@ -20,7 +21,7 @@ export function conceptRows(terms: Term[], update?: (text: string) => void) {
     if (!item || ![1, 2].includes(item.id) || typeof item.text !== 'string' || item.text.length > 1800)
       return
     const s = item.text.trim()
-    if (!s || s.includes('\u0000') || /[⟦⟧]|<\/?(?:think|analysis)>/i.test(s)) return
+    if (!s || invalidOutput(s) || /[⟦⟧]/.test(s)) return
     return s
   }
   return {

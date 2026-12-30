@@ -51,6 +51,8 @@ export type Work = {
   id: number
   input: Extracted
   section?: string
+  revision?: string
+  legacy?: string
   shimmer?: Animation
   streamed?: boolean
 }
@@ -389,11 +391,12 @@ export class Reader {
     if (run !== this.run || !this.state.active) return
     const began = performance.now()
     const restore = this.viewport.anchor()
-    for (const { id, text } of rows) {
+    for (const { id, text, prior } of rows) {
       const row = this.pendingRows.get(id)
       if (!row || this.previews.has(id) || !row.el.isConnected || this.inFlight.get(row.el) !== id)
         continue
       row.shimmer?.cancel()
+      if (prior) globalThis.versoResearch.revisions.saved(row, text, prior)
       this.show(row, text)
       this.previews.set(id, text)
     }
@@ -424,6 +427,7 @@ export class Reader {
       this.inFlight.delete(el)
       const value = translations.find((b) => b.id === id)
       const text = value?.text
+      if (value?.legacy) row.legacy = value.legacy
       if (value?.prior) globalThis.versoResearch.revisions.saved(row, value.text, value.prior)
       if (prior) {
         if (prior === text && el.isConnected) continue

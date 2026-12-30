@@ -3,7 +3,8 @@ import { Dropdown } from './dropdown.ts'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { layout, graphics, protectedLine, type Region, type Run } from './pdf-layout.ts'
 import { errorText, rpc, siteFor, type BatchReply, type Term } from './shared.ts'
-import { termPattern } from './terms.ts'
+import { PdfTerms } from './pdf-terms.ts'
+import { termForms, termPattern } from './terms.ts'
 
 const { add, loading, prose, icon } = globalThis.versoUI
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -27,7 +28,7 @@ type Part = {
   text: string
   parts: string[]
   first: string[]
-  busy?: boolean
+  owner?: string
 }
 let pdf: PDFDocumentProxy | undefined,
   config: Config,
@@ -39,6 +40,43 @@ let pdf: PDFDocumentProxy | undefined,
 let originalMode = false
 let tasks: Part[] = []
 let observer: IntersectionObserver | undefined
+let terms = new PdfTerms([])
+let pageText = ''
+let configRequest = 0
+let indexing = false
+function bilingual(c: Config) {
+  return c.terms.filter((t) => t.bilingual).map((t) => t.source)
+}
+function resetPart(t: Part) {
+  delete t.owner
+  t.el.classList.remove('pending')
+  t.dest.replaceChildren()
+  t.dest.removeAttribute('data-verso-ink')
+  t.dest.ariaBusy = 'false'
+}
+function interrupt(affected: Part[]) {
+  const runs = new Set(affected.map((t) => t.owner))
+  for (const t of affected) resetPart(t)
+  for (const id of runs) {
+    // Keep shared batches alive for unchanged paragraphs.
+    if (id && !tasks.some((t) => t.owner === id)) void rpc({ action: 'cancel', run: id }).catch(() => {})
+  }
+}
+function disconnect() {
+  observer?.disconnect()
+  observer = undefined
+  document.onvisibilitychange = null
+}
+function pause() {
+  enabled = false
+  $('translate').textContent = '开启双语'
+  disconnect()
+  const owners = new Set(tasks.map((t) => t.owner))
+  for (const t of tasks) if (t.owner && t.dest.ariaBusy !== 'true' && t.dest.textContent) delete t.owner
+  for (const t of tasks) if (t.owner) resetPart(t)
+  for (const id of owners) if (id) void rpc({ action: 'cancel', run: id }).catch(() => {})
+}
+
 const loader = async () => {
   const path = resource('pdf.min.mjs')
   const lib: typeof import('pdfjs-dist') = await import(path)
@@ -47,8 +85,11 @@ const loader = async () => {
 }
 function cancel() {
   if (run) void rpc({ action: 'cancel', run }).catch(() => {})
-  observer?.disconnect()
+  disconnect()
+  interrupt(tasks.filter((t) => t.owner))
   tasks = []
+  pageText = ''
+  indexing = false
   run = crypto.randomUUID()
   return ++serial
 }
@@ -90,11 +131,13 @@ async function load(bytes: ArrayBuffer, name: string) {
     return
   }
   docId = fingerprint
-  config = await rpc({ action: 'pdfOpen', id: docId })
+  const initial = await rpc<Config>({ action: 'pdfOpen', id: docId })
   if (job !== serial) {
     await doc.loadingTask.destroy()
     return
   }
+  config = initial
+  terms = new PdfTerms(bilingual(config))
   pdf = doc
   enabled = false
   originalMode = false
@@ -199,7 +242,7 @@ function picture(region: Region, canvas: HTMLCanvasElement, scale: number) {
   }
   rows.append(figure)
 }
-function passage(region: Region, seen: Set<string>, pattern: RegExp | null) {
+function passage(region: Region) {
   const el = document.createElement('div')
   el.className = 'pair'
   el.dataset.column = String(region.column)
@@ -221,34 +264,64 @@ function passage(region: Region, seen: Set<string>, pattern: RegExp | null) {
   }
   el.append(p, dest)
   const first: string[] = []
-  for (const m of pattern ? body.matchAll(pattern) : []) {
-    const k = m[0].toLowerCase()
-    if (!seen.has(k)) {
-      first.push(k)
-      seen.add(k)
-    }
-  }
   if (/[a-z]{2}/i.test(body.replace(/⟦C\d+⟧/g, ''))) {
     tasks.push({ id: tasks.length + 1, text: body, el, dest, parts, first })
     explanation(el, body.replace(/⟦C\d+⟧/g, '[略]'))
   } else dest.textContent = region.text
   rows.append(el)
 }
+async function assignFirst() {
+  const doc = pdf,
+    job = serial,
+    index = terms
+  if (!doc) return
+  indexing = true
+  const current = () => job === serial && terms === index
+  try {
+    const seen = await index.before(
+      pageNumber,
+      async (n) => {
+        const previous = await doc.getPage(n)
+        return (await previous.getTextContent()).items
+          .flatMap((i) => ('str' in i ? [i.str] : []))
+          .join(' ')
+      },
+      current,
+    )
+    if (!current()) return
+    index.record(pageNumber, pageText)
+    for (const t of tasks) {
+      t.first = []
+      if (!index.pattern) continue
+      for (const m of t.text.matchAll(index.pattern)) {
+        const k = m[0].toLowerCase()
+        if (!seen.has(k)) t.first.push(k)
+        seen.add(k)
+      }
+    }
+  } finally {
+    if (current()) indexing = false
+  }
+}
 function translate() {
+  if (indexing || !enabled || !tasks.length) return
+  disconnect()
   const current = run
   const pending = new Set<Part>()
   let busy = false
   const pump = async () => {
-    if (!enabled || busy || run !== current || !pending.size || document.hidden) return
+    if (observer !== watch || !enabled || busy || run !== current || !pending.size || document.hidden)
+      return
     busy = true
     let size = 0
     const parts: Part[] = []
+    const batch = crypto.randomUUID()
     for (const t of pending) {
       if (parts.length >= config.size || size + t.text.length > 8000) break
       size += t.text.length
       pending.delete(t)
       t.el.classList.add('pending')
-      t.busy = true
+      t.owner = batch
       parts.push(t)
     }
     if (!parts.length) {
@@ -256,7 +329,10 @@ function translate() {
       return
     }
     try {
+      const completed = new Map<Part, string>()
       const render = (t: Part, text: string, final = false) => {
+        if (final && completed.get(t) === text) return
+        if (final) completed.set(t, text)
         const restored = text.replace(/⟦C(\d+)⟧/g, (_, i) => t.parts[Number(i) - 1] || '')
         globalThis.versoResearch.ink(t.dest, restored, true, final)
       }
@@ -264,17 +340,20 @@ function translate() {
         {
           action: 'batch',
           connectionVersion: config.connectionVersion,
-          run,
+          run: batch,
           title: 'PDF',
           blocks: parts.map(({ id, text, first }) => ({ id, text, first })),
         },
-        (s, id) => {
+        (s, id, draft) => {
           const t = parts.find((t) => t.id === id)
-          if (t && run === current) render(t, s)
+          if (t?.owner !== batch || run !== current) return
+          render(t, s, !draft)
+          if (!draft) t.el.classList.remove('pending')
         },
       )
       if (run !== current) return
       for (const t of parts) {
+        if (t.owner !== batch) continue
         const text = result.translations.find((x) => x.id === t.id)?.text
         if (text) {
           render(t, text, true)
@@ -283,12 +362,13 @@ function translate() {
       }
       if (result.error) throw Error(result.error)
     } catch (e) {
-      if (run === current) fail(e)
+      if (run === current && parts.some((t) => t.owner === batch)) fail(e)
     } finally {
       busy = false
       for (const t of parts) {
+        if (t.owner !== batch) continue
         t.el.classList.remove('pending')
-        t.busy = false
+        delete t.owner
         if (t.dest.ariaBusy === 'true') {
           t.dest.replaceChildren()
           t.dest.ariaBusy = 'false'
@@ -298,8 +378,7 @@ function translate() {
           button(t.dest, '重试', async () => {
             t.dest.replaceChildren()
             message.textContent = ''
-            pending.add(t)
-            await pump()
+            translate()
           })
         }
       }
@@ -307,12 +386,12 @@ function translate() {
     }
   }
   const byEl = new Map(tasks.map((t) => [t.el, t]))
-  observer?.disconnect()
-  observer = new IntersectionObserver(
+  const watch: IntersectionObserver = new IntersectionObserver(
     (entries) => {
+      if (observer !== watch) return
       for (const e of entries) {
         const t = byEl.get(e.target as HTMLElement)
-        if (!t || t.busy || t.dest.textContent) continue
+        if (!t || t.owner || t.dest.textContent) continue
         if (e.isIntersecting) pending.add(t)
         else pending.delete(t)
       }
@@ -320,7 +399,8 @@ function translate() {
     },
     { rootMargin: '360px 0px' },
   )
-  for (const t of tasks) if (!t.dest.textContent) observer.observe(t.el)
+  observer = watch
+  for (const t of tasks) if (!t.dest.textContent && !t.owner) observer.observe(t.el)
   document.onvisibilitychange = () => void pump()
 }
 async function show(number: number) {
@@ -364,24 +444,12 @@ async function show(number: number) {
     runs.map((r) => ({ ...r, x: r.x * ratio, y: r.y * ratio, w: r.w * ratio, h: r.h * ratio })),
   ).map((b) => ({ x: b.x / ratio, y: b.y / ratio, w: b.w / ratio, h: b.h / ratio }))
   const ordered = layout(runs, width, boxes, columns.value)
-  const pattern = termPattern(config.terms.filter((t) => t.bilingual).map((t) => t.source))
-  const seen = new Set<string>()
-  if (pattern) {
-    for (let n = 1; n < pageNumber && job === serial; n++) {
-      const previous = await pdf.getPage(n)
-      const text = (await previous.getTextContent()).items
-        .flatMap((i) => ('str' in i ? [i.str] : []))
-        .join(' ')
-      for (const hit of text.matchAll(pattern)) seen.add(hit[0].toLowerCase())
-      if (seen.size === config.terms.filter((t) => t.bilingual).length) break
-    }
-    if (job !== serial) return
-  }
+  pageText = content.items.flatMap((i) => ('str' in i ? [i.str] : [])).join(' ')
   const keepOriginal = originalMode
   original.replaceChildren(canvas)
   rows.replaceChildren()
   for (const r of ordered) {
-    if (r.kind === 'prose') passage(r, seen, pattern)
+    if (r.kind === 'prose') passage(r)
     else picture(r, canvas, scale)
   }
   original.hidden = !keepOriginal && !!runs.length
@@ -392,8 +460,9 @@ async function show(number: number) {
     ? '本页没有可提取的文字，已显示原版。暂不支持扫描件 OCR。'
     : (ordered.some((r) => r.column) ? '双栏 · 先左后右' : '单栏') + '  ·  第 ' + pageNumber + ' 页'
   window.scrollTo(0, 0)
-  if (enabled) translate()
   page.cleanup()
+  await assignFirst()
+  if (job === serial && enabled) translate()
 }
 $('prev').onclick = () => void show(pageNumber - 1).catch(fail)
 $('next').onclick = () => void show(pageNumber + 1).catch(fail)
@@ -405,72 +474,54 @@ $('original').onclick = () => {
   originalMode = !original.hidden
   $('original').textContent = original.hidden ? '查看原版' : '双语排版'
 }
-$('translate').onclick = async () => {
-  enabled = !enabled
-  $('translate').textContent = enabled ? '暂停翻译' : '开启双语'
-  if (enabled) {
-    if (!original.hidden && rows.childElementCount) $('original').click()
-    try {
-      config = await rpc({ action: 'pdfOpen', id: docId })
-      translate()
-    } catch (e) {
-      fail(e)
-    }
-  } else observer?.disconnect()
-}
-chrome.storage.onChanged.addListener(async (change, area) => {
-  if (!pdf || !change.settings || area !== 'local') return
-  try {
-    const current = run
-    const next = await rpc<Config>({ action: 'pdfOpen', id: docId })
-    if (current !== run) return
-    const changed = next.connectionVersion !== config.connectionVersion
-    const prior = config.terms
-    config = next
-    if (changed) {
-      enabled = false
-      $('translate').textContent = '开启双语'
-      observer?.disconnect()
-      return
-    }
-    if (JSON.stringify(prior) !== JSON.stringify(next.terms)) {
-      const updated = new Set(
-        [...prior, ...next.terms]
-          .filter(
-            (t) =>
-              !prior.some(
-                (p) => p.source === t.source && p.target === t.target && p.bilingual === t.bilingual,
-              ) ||
-              !next.terms.some(
-                (p) => p.source === t.source && p.target === t.target && p.bilingual === t.bilingual,
-              ),
-          )
-          .map((t) => t.source),
+async function refreshConfig() {
+  const request = ++configRequest,
+    doc = pdf
+  if (!doc) return
+  const next = await rpc<Config>({ action: 'pdfOpen', id: docId })
+  if (request !== configRequest || doc !== pdf) return
+  const prior = config
+  config = next
+  if (next.connectionVersion !== prior.connectionVersion) pause()
+  if (JSON.stringify(prior.terms) !== JSON.stringify(next.terms)) {
+    const same = (a: Term, b: Term) =>
+      a.source === b.source && a.target === b.target && a.bilingual === b.bilingual
+    const before = termForms(prior.terms),
+      after = termForms(next.terms)
+    const updated = [...before, ...after].filter(
+      (t) => !before.some((p) => same(t, p)) || !after.some((p) => same(t, p)),
+    )
+    const pattern = termPattern([...new Set(updated.map((t) => t.source))])
+    if (pattern) {
+      disconnect()
+      interrupt(
+        tasks.filter((t) => {
+          pattern.lastIndex = 0
+          return pattern.test(t.text)
+        }),
       )
-      const pattern = termPattern([...updated])
-      if (!pattern) return
-      const seen = new Set<string>()
-      for (const t of tasks) {
-        const matches = [...t.text.matchAll(pattern)]
-        if (!matches.length) continue
-        t.first = t.first.filter((k) => ![...updated].some((word) => word.toLowerCase() === k))
-        for (const match of matches) {
-          const word = match[0].toLowerCase()
-          if (
-            !seen.has(word) &&
-            next.terms.some((x) => x.source.toLowerCase() === word && x.bilingual)
-          ) {
-            t.first.push(word)
-            seen.add(word)
-          }
-        }
-        t.dest.replaceChildren()
-      }
-      if (enabled) translate()
     }
+    if (JSON.stringify(bilingual(prior)) !== JSON.stringify(bilingual(next))) {
+      terms = new PdfTerms(bilingual(next))
+      if (tasks.length) await assignFirst()
+    }
+  }
+  if (enabled && !observer) translate()
+}
+$('translate').onclick = async () => {
+  if (enabled) return pause()
+  enabled = true
+  $('translate').textContent = '暂停翻译'
+  if (!original.hidden && rows.childElementCount) $('original').click()
+  try {
+    await refreshConfig()
   } catch (e) {
+    pause()
     fail(e)
   }
+}
+chrome.storage.onChanged.addListener((change, area) => {
+  if (pdf && area === 'local' && change.settings) void refreshConfig().catch(fail)
 })
 const browse = () => file.click()
 $('open').onclick = browse

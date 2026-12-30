@@ -89,7 +89,8 @@ export async function recognizeImage(
   }
   signal.throwIfAborted()
   const lines = regions(text)
-  if (!hit && cacheId && lines.length && current()) await saveCache([[cacheId, text]]).catch(() => {})
+  const complete = lines.length && lines.length === text.split(/\r?\n/).filter((s) => s.trim()).length
+  if (!hit && cacheId && complete && current()) await saveCache([[cacheId, text]]).catch(() => {})
   const edits: Changes = ((await chrome.storage.local.get(id))[id] as Changes | undefined) ?? {}
   return { text, fingerprint, edits }
 }

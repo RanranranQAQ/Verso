@@ -12,7 +12,14 @@ import { complex, adaptive } from './strategy.ts'
 import { validMarkers } from './markers.ts'
 import { validType } from './preference.ts'
 import katex from 'katex'
-import { bookmark, changeNote, articleMarkdown, reviseNote, getNotes } from './notebook.ts'
+import {
+  sameHighlight,
+  bookmark,
+  changeNote,
+  articleMarkdown,
+  reviseNote,
+  getNotes,
+} from './notebook.ts'
 import {
   STREAM_BATCH_SIZE,
   MAX_CHARS,
@@ -218,8 +225,8 @@ async function modelLevels(settings: Settings) {
     throw e
   }
 }
-const revisionKey = (url: string, text: string) =>
-  digest(url.split('#')[0] + '\n' + text).then((s) => 'revision:' + s)
+const revisionKey = (url: string, text: string, place: string) =>
+  digest(JSON.stringify([url.split('#')[0], text, place])).then((s) => 'revision:v2:' + s)
 async function requireModel(settings: Settings, key: string) {
   const issue = connectionError(settings, !!key)
   if (issue) throw Error(issue)
@@ -267,6 +274,7 @@ async function batch(
             b.first.length > 500 ||
             b.first.some((x) => typeof x !== 'string' || x.length > 120))) ||
         typeof b.text !== 'string' ||
+        (b.revision !== undefined && !/^[a-f0-9]{16}$/.test(b.revision)) ||
         (b.section !== undefined && (typeof b.section !== 'string' || b.section.length > 100)),
     ) ||
     msg.blocks.reduce((n, b) => n + b.text.length, 0) > MAX_CHARS
@@ -346,13 +354,39 @@ async function batch(
     }
     const title = msg.title.slice(0, 150)
     const epoch = cacheEpoch
-    const blocks = [...new Map(msg.blocks.map((b) => [identity(b), b])).values()]
+    // Resolve manual edits per occurrence BEFORE deduplicating model inputs.
+    // A revision never participates in the shared translation cache.
     const beforeCache = performance.now()
+    const legacy = new Map<number, string>()
+    const edits = new Map<number, { text: string; prior: string }>()
+    if (!msg.refresh || msg.refresh === 'terms') {
+      const scoped = msg.blocks.filter((b) => b.revision)
+      const ids = await Promise.all(
+        scoped.map((b) =>
+          Promise.all([
+            revisionKey(url, b.text, b.revision!),
+            digest(url.split('#')[0] + '\n' + b.text).then((s) => 'revision:' + s),
+          ]),
+        ),
+      )
+      const saved = ids.length ? await chrome.storage.local.get(ids.flat()) : {}
+      for (const [i, b] of scoped.entries()) {
+        const [key, oldKey] = ids[i]
+        const edit = saved[key] as { text: string; prior: string } | undefined
+        const old = saved[oldKey] as { text?: string } | undefined
+        if (edit?.text && validMarkers(b.text, edit.text)) edits.set(b.id, edit)
+        else if (old?.text && validMarkers(b.text, old.text)) legacy.set(b.id, old.text)
+      }
+    }
+    const automatic = msg.blocks.filter((b) => !edits.has(b.id))
+    const blocks = [...new Map(automatic.map((b) => [identity(b), b])).values()]
     const context = settings.cache ? cacheContext({ ...settings, terms: [] }, title) : ''
     const protect = protector(settings.terms)
     const keys = settings.cache
       ? await Promise.all(
-          blocks.map((b) => digest(context + '\n' + identity(b) + JSON.stringify(protect(b).hints))),
+          blocks.map((b) =>
+            digest('text-v2:' + context + '\n' + identity(b) + JSON.stringify(protect(b).hints)),
+          ),
         )
       : []
     const cached =
@@ -361,23 +395,9 @@ async function batch(
         : []
     const checking = settings.cache && (!msg.refresh || msg.refresh === 'terms')
     const fromCache = new Set(blocks.filter((_, i) => cached[i]).map(identity))
-    const edits = new Map<string, { text: string; prior: string }>()
-    if (!msg.refresh || msg.refresh === 'terms') {
-      const ids = await Promise.all(blocks.map((b) => revisionKey(url, b.text)))
-      const saved = await chrome.storage.local.get(ids)
-      for (const [i, b] of blocks.entries()) {
-        const edit = saved[ids[i]] as { text: string; prior: string } | undefined
-        if (edit?.text && validMarkers(b.text, edit.text)) {
-          edits.set(identity(b), edit)
-          cached[i] = edit.text
-        }
-      }
-    }
     if (checking) {
-      result.lookups = msg.blocks.filter((b) => !edits.has(identity(b))).length
-      result.cacheHits = msg.blocks.filter(
-        (b) => fromCache.has(identity(b)) && !edits.has(identity(b)),
-      ).length
+      result.lookups = automatic.length
+      result.cacheHits = automatic.filter((b) => fromCache.has(identity(b))).length
     }
     if (settings.cache) result.cacheMs = performance.now() - beforeCache
     const outputs = new Map<string, string>()
@@ -386,11 +406,11 @@ async function batch(
       outputs.set(identity(b), cached[i])
       return false
     })
-    result.hits = msg.blocks.filter((b) => outputs.has(identity(b))).length
+    result.hits = edits.size + automatic.filter((b) => outputs.has(identity(b))).length
     const preview = (translations: Block[], draft = false) => {
       if (signal.aborted) return
       if (progress) {
-        for (const row of translations) progress.update(row.text, row.id, draft)
+        for (const row of translations) progress.update(row.text, row.id, draft, row.prior)
         return
       }
       if (draft) return
@@ -403,8 +423,9 @@ async function batch(
       if (result.hits)
         preview(
           msg.blocks.flatMap((b) => {
-            const text = outputs.get(identity(b))
-            return text ? [{ id: b.id, text }] : []
+            const edit = edits.get(b.id)
+            const text = edit?.text ?? outputs.get(identity(b))
+            return text ? [{ id: b.id, text, prior: edit?.prior }] : []
           }),
         )
       // Cache hits bypass contention. Never share work across documents, model
@@ -456,9 +477,7 @@ async function batch(
           },
           (index, text, draft) =>
             preview(
-              msg.blocks
-                .filter((b) => identity(b) === identities[index])
-                .map(({ id }) => ({ id, text })),
+              automatic.filter((b) => identity(b) === identities[index]).map(({ id }) => ({ id, text })),
               draft,
             ),
         )
@@ -481,12 +500,14 @@ async function batch(
       if (result.diagnostics) console.info('[Verso]', settings.engine, result.diagnostics)
     }
     for (const b of msg.blocks) {
-      const text = outputs.get(identity(b))
+      const edit = edits.get(b.id)
+      const text = edit?.text ?? outputs.get(identity(b))
       if (text)
         result.translations.push({
           id: b.id,
           text,
-          ...(edits.has(identity(b)) && { prior: edits.get(identity(b))!.prior }),
+          ...(edit && { prior: edit.prior }),
+          ...(legacy.has(b.id) && { legacy: legacy.get(b.id) }),
         })
     }
     return result
@@ -668,6 +689,7 @@ async function route(msg: any, sender: chrome.runtime.MessageSender, progress?: 
         const { settings } = await config()
         if (settings.rules[site] === 'never') return null
         const related = (await getNotes()).filter((n) => n.url.split('#')[0] === source.split('#')[0])
+        if (msg.lookup) return related.find((n) => sameHighlight(n, msg.lookup))
         const key = 'jump' + tab
         const pending = (await chrome.storage.session.get(key))[key]
         const jump = related.find((n) => n.id === pending)
@@ -761,7 +783,8 @@ async function route(msg: any, sender: chrome.runtime.MessageSender, progress?: 
           msg.source.length > MAX_CHARS
         )
           throw Error('当前翻译已结束')
-        const key = await revisionKey(source, msg.source)
+        if (!/^[a-f0-9]{16}$/.test(msg.revision)) throw Error('请刷新网页后再修订译文')
+        const key = await revisionKey(source, msg.source, msg.revision)
         type StoredEdit = { text: string; prior: string; previous?: { text: string; prior: string } }
         const readEdit = async () => (await chrome.storage.local.get(key))[key] as StoredEdit | undefined
         if (msg.text === null) {
@@ -1245,6 +1268,7 @@ async function route(msg: any, sender: chrome.runtime.MessageSender, progress?: 
       return setRule(msg.site, msg.rule, msg.tab)
     case 'clear':
       cacheEpoch++
+      await broadcast({ action: 'peekReset' })
       return clearCache()
     case 'models':
     case 'saveApi': {
@@ -1356,6 +1380,8 @@ async function route(msg: any, sender: chrome.runtime.MessageSender, progress?: 
           },
         })
       if (!changed && 'terms' in msg.patch) await broadcast({ action: 'glossary' })
+      else if (!changed && ['style', 'effort', 'speed'].some((k) => k in msg.patch))
+        await broadcast({ action: 'peekReset' })
       if ('dictionary' in msg.patch || 'contextAI' in msg.patch)
         await broadcast({ action: 'dictionary', enabled: next.dictionary })
       if (changed) {

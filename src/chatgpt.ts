@@ -129,6 +129,7 @@ export function callChatGPT(
           new RequestError(
             directErrors[msg?.error] || missing,
             ['connection', 'response', 'unavailable', 'timeout', 'format'].includes(msg?.error),
+            msg?.error === 'format',
           ),
         )
       if (

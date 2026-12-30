@@ -1,7 +1,10 @@
+export function invalidOutput(text: string) {
+  return /\0|<\/?(?:think|analysis)\b/i.test(text)
+}
 // Withhold unfinished inline constructs. The next snapshot includes the whole
 // prefix, so a delimiter split anywhere in a network chunk is recoverable.
 export function stablePrefix(text: string) {
-  if (/\0|<\/?(?:think|analysis)\b/i.test(text)) return ''
+  if (invalidOutput(text)) return ''
   const start = /`{1,3}|\$\$?|\\(?:\(|\[|begin\{[^}]*\})|\*\*|==|⟦|<|\\$/g
   for (let m; (m = start.exec(text));) {
     const op = m[0],
