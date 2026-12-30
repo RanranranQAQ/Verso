@@ -149,3 +149,50 @@ test('识图标签按原文应用术语表，保留指定英文大小写、双�
   assert.deepEqual(translate('Router Layer|路由层'), ['Router Layer', '路由层'])
   assert.deepEqual(translate('tokenizer|分词器'), ['tokenizer', 'tokenizer'])
 })
+
+test('two highlighted occurrences in one paragraph survive editing, export and independent deletion', async (t) => {
+  const { bookmark, changeNote, getNotes, exportNotes } = await import('../src/notebook.ts')
+  const previous = globalThis.chrome
+  const db = {}
+  globalThis.chrome = {
+    storage: {
+      local: {
+        get: async () => structuredClone(db),
+        set: async (v) => Object.assign(db, structuredClone(v)),
+      },
+    },
+  }
+  t.after(() => {
+    if (previous) globalThis.chrome = previous
+    else delete globalThis.chrome
+  })
+  const url = 'https://example.org/doc'
+  const common = {
+    kind: 'highlight',
+    word: 'model',
+    example: 'The first model evaluates the second model.',
+    meaning: '摘录',
+    section: 'A',
+  }
+  const one = {
+    ...common,
+    note: '第一条',
+    anchor: { prefix: 'The first ', suffix: ' evaluates the second model.', place: 'abc', offset: 10 },
+  }
+  const two = {
+    ...common,
+    note: '第二条',
+    anchor: { prefix: 'The first model evaluates the second ', suffix: '.', place: 'abc', offset: 37 },
+  }
+  const a = await bookmark(one, url),
+    b = await bookmark(two, url)
+  assert.notEqual(a, b)
+  assert.equal(await bookmark({ ...one, note: '' }, url), a)
+  assert.match(exportNotes(await getNotes(), 'md'), /第一条/)
+  assert.equal(await bookmark({ ...one, id: a, note: '修订一' }, url), a)
+  assert.equal((await getNotes()).length, 2)
+  assert.notEqual(await bookmark({ ...one, section: 'B' }, url), a)
+  await changeNote(a)
+  assert.equal((await getNotes()).find((n) => n.id === b).note, '第二条')
+  await assert.rejects(bookmark({ ...one, id: a }, url), /已变动/)
+})

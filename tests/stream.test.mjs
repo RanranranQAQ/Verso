@@ -218,3 +218,111 @@ test('LaTeX delimited by brackets and multi-line math stay outside the glossary'
   for (const expr of ['\\(Router\\)', '\\[Router\\]', '$$Router\n+Router$$', '```\nRouter\n```'])
     assert.equal(change('Router ' + expr), '路由模块 ' + expr)
 })
+
+test('only direct rows under translations survive a transport cut, never metadata or duplicates', async (t) => {
+  const rows = []
+  for (const wrong of [
+    '{"metadata":{"example":{"id":1,"text":"占位"}},',
+    '{"translations":[[{"id":1,"text":"占位"}]]}',
+    '{"translations":{"row":{"id":1,"text":"占位"}}}',
+  ]) {
+    const feed = translationStream(
+      (r) => rows.push(r),
+      (r) => rows.push(r),
+    )
+    assert.throws(() => {
+      for (const c of wrong) feed(c)
+    })
+  }
+  assert.deepEqual(rows, [])
+  const calls = []
+  const streams = [
+    '{"metadata":{"example":{"id":1,"text":"示例"}},',
+    head + '有效译文"}]}',
+    head + '冲突一"},{"id":1,"text":"冲突二"},',
+    head + '重试译文"}]}',
+    head + '第一行"},{"id":2,"text":"未完成',
+    '{"translations":[{"id":2,"text":"第二行"}]}',
+  ]
+  t.mock.method(globalThis, 'fetch', async (_, opts) => {
+    calls.push(JSON.parse(JSON.parse(opts.body).messages[1].content).items.map((i) => i.id))
+    const chunk = streams.shift()
+    return calls.length % 2
+      ? new Response(frame(chunk), { headers: { 'Content-Type': 'text/event-stream' } })
+      : response([chunk])
+  })
+  for (const expected of [['有效译文'], ['重试译文'], ['第一行', '第二行']]) {
+    const blocks = expected.map((_, i) => ({ id: i + 1, text: 'A complete sentence number ' + i }))
+    const result = await translateBatch(
+      'fixture',
+      blocks,
+      '',
+      cfg,
+      controller.signal,
+      { requests: 0, tokens: 0 },
+      () => {},
+      undefined,
+      false,
+      () => {},
+    )
+    assert.deepEqual(
+      result.map((r) => r.text),
+      expected,
+    )
+  }
+  assert.deepEqual(calls, [[1], [1], [1], [1], [1, 2], [2]])
+})
+
+test('final study answers enforce preview filters but retain valid inequalities', async (t) => {
+  let chunks
+  t.mock.method(globalThis, 'fetch', async (_, init) =>
+    JSON.parse(init.body).stream
+      ? response(chunks)
+      : Response.json({ choices: [{ message: { content: chunks.join('') } }] }),
+  )
+  const go = (update) => explain('formula', 'a', cfg, 'fixture', controller.signal, undefined, update)
+  for (const bad of ['<think>占位</think>结果', '<analysis data-x="1">占位', '结果\0内容']) {
+    const encoded = JSON.stringify(bad).slice(1, -1)
+    chunks = [head + encoded.slice(0, 3), encoded.slice(3) + '"}]}']
+    const seen = []
+    await assert.rejects(
+      go((s) => seen.push(s)),
+      /有效解释/,
+    )
+    assert(!seen.some((s) => s.includes('占位') || s.includes('\0')))
+    await assert.rejects(go(), /有效解释/)
+  }
+  chunks = [head + '当 $x < 3$ 时成立。"}]}']
+  assert.match((await go(() => {})).text, /x < 3/)
+})
+
+test('dense OCR accepts 80 complete lines, protects partial rows and limits oversized results', async (t) => {
+  const { regions } = await import('../src/regions.ts')
+  const lines = Array.from({ length: 121 }, (_, i) =>
+    [
+      (i % 4) * 250,
+      Math.floor(i / 4) * 25,
+      240,
+      20,
+      'Decoder ' + i + ' processes the input sequence in one step',
+      '解码器 ' + i + ' 一次处理输入序列',
+    ].join('|'),
+  )
+  const text = lines.slice(0, 80).join('\n')
+  assert(text.length > 5000)
+  const json = JSON.stringify({ translations: [{ id: 1, text }] })
+  const split = json.lastIndexOf('Decoder')
+  t.mock.method(globalThis, 'fetch', async () => response([json.slice(0, split), json.slice(split)]))
+  const seen = []
+  const reply = await explain('ocr', 'example', cfg, 'fixture', controller.signal, undefined, (s) =>
+    seen.push(regions(s).length),
+  )
+  assert.equal(regions(reply.text).length, 80)
+  assert.deepEqual(seen, [79, 80])
+  assert.equal(regions(lines.join('\n')).length, 120)
+  assert.equal(
+    regions(['1|2|3|4|foo|', '1|2|3|4|foo|' + 'x'.repeat(2050), lines[0]].join('\n')).length,
+    1,
+  )
+  assert(regions(lines.map((l) => l + '甲'.repeat(400)).join('\n')).length < 60)
+})

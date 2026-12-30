@@ -317,7 +317,11 @@ async function translate(account, request, send, http, dir) {
       if (event.type === 'response.output_text.delta') {
         if (completed || typeof event.delta !== 'string') fail('format')
         content += event.delta
-        frame(event.delta)
+        try {
+          frame(event.delta)
+        } catch {
+          fail('format')
+        }
       }
       if (event.type === 'response.completed') completed = event.response
     },

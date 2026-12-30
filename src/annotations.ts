@@ -1,5 +1,6 @@
 import { jumpToPhoto } from './photo-anchor.ts'
 import { structureInk } from './language.ts'
+import { paragraphPlace } from './local-key.ts'
 import { colors, type Color, type Note } from './notebook.ts'
 import { errorText, rpc } from './shared.ts'
 import { layer } from './layer.ts'
@@ -64,6 +65,13 @@ export function locateNote(n: Note) {
       }
       if (exact >= 0 && start >= exact && start < exact + excerpt.length) score += 4
       if (n.section && section(el) === n.section) score += 2
+      if (
+        n.anchor?.place &&
+        n.anchor.place === paragraphPlace(el) &&
+        n.anchor.offset === start &&
+        exact >= 0
+      )
+        score += 6
       if (score === best) tie = true
       if (score > best) {
         best = score
@@ -102,9 +110,12 @@ export function annotate(range: Range) {
   const i = indexAt < 0 ? text.indexOf(word) : indexAt
   if (i < 0) return
   const anchor = {
+    place: paragraphPlace(el),
+    offset: i,
     prefix: text.slice(Math.max(0, i - 100), i),
     suffix: text.slice(i + word.length, i + word.length + 100),
   }
+  const entry = { anchor, word, example: text, section: section(el) }
   const ui = layer(
     '高亮与批注',
     el,
@@ -137,6 +148,19 @@ export function annotate(range: Range) {
   })
   options[0].click()
   const save = add(bar, 'button', '保存', 'primary')
+  let existing: Note | undefined
+  save.disabled = true
+  void rpc<Note | undefined>({ action: 'marks', lookup: entry })
+    .then((reply) => {
+      existing = reply
+      if (!existing || ui.signal.aborted) return
+      if (!field.value) field.value = existing.note
+      if (existing.color && color === 'amber') options[colors.indexOf(existing.color)]?.click()
+    })
+    .catch(() => {})
+    .finally(() => {
+      save.disabled = false
+    })
   save.onclick = async () => {
     save.disabled = true
     try {
@@ -144,17 +168,27 @@ export function annotate(range: Range) {
         action: 'bookmark',
         entry: {
           kind: 'highlight',
-          anchor,
+          ...entry,
+          id: existing?.id,
           color,
-          word,
-          example: text,
           meaning: '高亮摘录',
-          section: section(el),
           note: field.value,
           title: document.title,
         },
       })
       getSelection()?.removeAllRanges()
+      if (existing?.color) {
+        const group = CSS.highlights.get('verso-note-' + existing.color)
+        group?.forEach((r) => {
+          if (
+            r.startContainer === range.startContainer &&
+            r.startOffset === range.startOffset &&
+            r.endContainer === range.endContainer &&
+            r.endOffset === range.endOffset
+          )
+            group.delete(r)
+        })
+      }
       paint(color, range)
       save.replaceChildren()
       icon(save, 'check')

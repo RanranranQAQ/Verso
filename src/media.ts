@@ -723,6 +723,7 @@ export async function inspect(
       exchanges?: Exchange[]
       saved?: boolean
       revision?: number
+      partial?: boolean
       recognition?: ReturnType<typeof regions>
       fingerprint?: string
       original?: ReturnType<typeof regions>
@@ -954,6 +955,7 @@ export async function inspect(
             const values = regions(reply.text)
             if (!values.length) throw Error('没有识别到可定位的文字，请放大后重新框选。')
             result.fingerprint = reply.fingerprint
+            result.partial = values.length < reply.text.split(/\r?\n/).filter((s) => s.trim()).length
             result.original = values
             result.recognition = values.map((line) => ({ ...line, ...reply.edits?.[lineId(line)] }))
           } else {
@@ -996,6 +998,7 @@ export async function inspect(
         const { fingerprint, original: baseline } = result
         const values = result.recognition!
         answer.replaceChildren()
+        if (result.partial) add(answer, 'small', '部分文字超出限制或格式不完整，可缩小选区后重试。')
         answer.ariaBusy = 'false'
         const { palette, cost, measure } = colors ?? labelPalette(canvas!, region)
         const items: { pin: HTMLButtonElement; index: HTMLElement }[] = []
@@ -1105,7 +1108,7 @@ export async function inspect(
         redrawAll()
         showing = true
         compare.hidden = false
-        setProofView('toolbar')
+        setProofView(result.partial ? 'editing' : 'toolbar')
         if (web) originalShortcut(lifetime, ui.host, compare, pins)
         if (web && !crop && region === whole && src instanceof HTMLImageElement && fingerprint) {
           retain.hidden = false

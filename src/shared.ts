@@ -142,7 +142,15 @@ export const MAX_CHARS = 8000
 export const BATCH_SIZE = 6
 export const STREAM_BATCH_SIZE = 10
 export type TokenUsage = { input: number; cached: number; output: number; reasoning: number }
-export type Block = { prior?: string; id: number; text: string; section?: string; first?: string[] }
+export type Block = {
+  legacy?: string
+  revision?: string
+  prior?: string
+  id: number
+  text: string
+  section?: string
+  first?: string[]
+}
 export type ValidationEvent = {
   id: number
   attempt: number

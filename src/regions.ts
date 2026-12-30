@@ -1,24 +1,30 @@
+const budget = 65536
+const encoder = new TextEncoder()
 export function regions(raw: string) {
-  return raw
-    .split(/\r?\n/)
-    .slice(0, 120)
-    .flatMap((line) => {
-      const [left, top, width, height, source, translation] = line.split('|').map((v) => v.trim())
-      const [x, y, w, h] = [left, top, width, height].map(Number)
-      if (
-        !source ||
-        !translation ||
-        ![x, y, w, h].every(Number.isFinite) ||
-        x < 0 ||
-        y < 0 ||
-        w <= 0 ||
-        h <= 0 ||
-        x >= 1000 ||
-        y >= 1000
-      )
-        return []
-      return [{ x, y, w: Math.min(1000 - x, w), h: Math.min(1000 - y, h), source, translation }]
-    })
+  let bytes = 0,
+    count = 0
+  return raw.split(/\r?\n/).flatMap((line) => {
+    if (!line || count >= 120 || line.length > 2048) return []
+    const size = encoder.encode(line).length + 1
+    if (bytes + size > budget) return []
+    const fields = line.split('|').map((v) => v.trim())
+    if (fields.length !== 6 || fields.some((field) => !field)) return []
+    const [left, top, width, height, source, translation] = fields
+    const [x, y, w, h] = [left, top, width, height].map(Number)
+    if (
+      ![x, y, w, h].every(Number.isFinite) ||
+      x < 0 ||
+      y < 0 ||
+      w <= 0 ||
+      h <= 0 ||
+      x >= 1000 ||
+      y >= 1000
+    )
+      return []
+    bytes += size
+    count++
+    return [{ x, y, w: Math.min(1000 - x, w), h: Math.min(1000 - y, h), source, translation }]
+  })
 }
 
 export type Line = ReturnType<typeof regions>[number]

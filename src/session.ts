@@ -290,6 +290,10 @@ export function session() {
       if (msg.site && msg.site !== siteFor(location.href)) return
       if (msg.action === 'shortcuts' && !disabled) shortcuts.update(msg.shortcuts, msg.native)
       if (msg.action === 'stop') shortcuts.close()
+      if (['stop', 'glossary', 'peekReset'].includes(msg.action) && !disabled && prefs?.onDemand) {
+        undo?.()
+        undo = peek()
+      }
       if (msg.action === 'preferences' && !disabled) {
         update(msg.prefs)
         changed()

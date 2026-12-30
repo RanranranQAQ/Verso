@@ -1,4 +1,4 @@
-import { stablePrefix } from './prefix.ts'
+import { stablePrefix, invalidOutput } from './prefix.ts'
 import { conceptRows } from './segments.ts'
 import { extractEvidence } from './evidence-data.ts'
 import { termRenderer } from './terms.ts'
@@ -193,12 +193,15 @@ export async function explain(
       }),
     },
   ]
+  // OCR carries coordinates plus two strings per label. Bound the wire
+  // payload separately from ordinary prose; regions() bounds rendered work.
+  const validText = (s: unknown): s is string =>
+    typeof s === 'string' && s.length <= (kind === 'ocr' ? 100000 : 5000) && !invalidOutput(s)
   let shown = ''
   const preview =
     update &&
     ((row: { id: number; text: string }, draft = false) => {
-      if (signal.aborted || row.text.length > 5000 || /<\/?(?:think|analysis)\b|\0/i.test(row.text))
-        return
+      if (signal.aborted || !validText(row.text)) return
       let value = draft ? stablePrefix(row.text) : row.text
       if (!value) return
       if (segments) return segments.preview({ ...row, text: value }, draft)
@@ -262,9 +265,8 @@ export async function explain(
     if (!text) throw Error('未收到完整的语境解释，请重试')
     return { text, tokens: response.tokens }
   }
-  const row = rows?.[0]
-  if (row?.id !== 1 || typeof row.text !== 'string' || !row.text.trim() || row.text.length > 5000)
-    throw Error('未收到有效解释，请重试')
+  const row = Array.isArray(rows) && rows.length === 1 ? rows[0] : undefined
+  if (row?.id !== 1 || !validText(row.text) || !row.text.trim()) throw Error('未收到有效解释，请重试')
   const answer = cite ? extractEvidence(row.text) : { text: row.text.trim(), evidence: undefined }
   if (!answer.text) throw Error('未收到有效解释，请重试')
   return {

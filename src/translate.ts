@@ -1,4 +1,4 @@
-import { stablePrefix } from './prefix.ts'
+import { stablePrefix, invalidOutput } from './prefix.ts'
 import { estimateText } from './usage.ts'
 import { termForms } from './terms.ts'
 import { effectiveEffort } from './shared.ts'
@@ -265,7 +265,7 @@ export function parseTranslations(
       continue
     }
     const raw: string = matches[0].text.trim()
-    if (!raw) {
+    if (!raw || invalidOutput(raw)) {
       report?.(input.id, 'empty-text')
       continue
     }
@@ -460,6 +460,10 @@ export async function translateBatch(
       signal.throwIfAborted()
       if (e instanceof RequestError && e.retryable) {
         // Completed, structurally validated rows survive a broken stream.
+        if (e.invalidStream) {
+          for (const id of streamed.keys()) previewed.delete(id)
+          streamed.clear()
+        }
         translations.push(...streamed.values())
         pending = pending.filter(({ id }) => !streamed.has(id))
         if (!pending.length) break

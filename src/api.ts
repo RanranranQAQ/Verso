@@ -34,8 +34,10 @@ export function checkKey(key: string) {
 
 export class RequestError extends Error {
   retryable: boolean
-  constructor(message: string, retryable = false) {
+  invalidStream: boolean
+  constructor(message: string, retryable = false, invalidStream = false) {
     super(message)
+    this.invalidStream = invalidStream
     this.retryable = retryable
   }
 }
@@ -70,7 +72,11 @@ async function completionStream(response: Response, signal: AbortSignal, preview
       const delta = choice?.delta?.content
       if (typeof delta === 'string') {
         content += delta
-        frame(delta)
+        try {
+          frame(delta)
+        } catch {
+          throw new RequestError('流式响应格式错误，请重试', true, true)
+        }
       }
       if (choice?.finish_reason === 'stop') finished = true
     },
@@ -85,8 +91,9 @@ async function completionStream(response: Response, signal: AbortSignal, preview
     if (!done && !finished) throw Error('truncated')
     signal.throwIfAborted()
     return { choices: [{ message: { content } }], usage }
-  } catch {
+  } catch (error) {
     signal.throwIfAborted()
+    if (error instanceof RequestError) throw error
     throw new RequestError('流式响应中断，请重试', true)
   } finally {
     void reader.cancel().catch(() => {})

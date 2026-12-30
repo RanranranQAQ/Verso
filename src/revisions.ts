@@ -136,6 +136,18 @@ export function editor(reader: Reader, row: Work, focus = false, fragment?: Frag
     },
   )
   const tip = add(body, 'small')
+  const legacy = add(body, 'button', '载入旧版修订')
+  const oldText = row.legacy
+  legacy.hidden = !oldText || !!state.manual || oldText === state.current
+  legacy.title = '旧版修订没有段落位置，请核对内容后保存'
+  legacy.onclick = () => {
+    if (!oldText || locked || !valid()) return
+    change = undefined
+    field.value = oldText
+    clean()
+    sync()
+    field.focus()
+  }
   const notes = add(body, 'div', '', 'prose')
   const commands = add(ui.wrap, 'div', '', 'actions')
   const check = add(commands, 'button', '质量检查')
@@ -179,7 +191,7 @@ export function editor(reader: Reader, row: Work, focus = false, fragment?: Frag
       ? '已保留你的修订，切换版本只影响本次预览。'
       : row.input.text.includes('⟦')
         ? '保留 ⟦ ⟧ 中的标记，原文样式和公式会自动还原。'
-        : '双击译文可随时修改，保存后仅对当前文章生效。'
+        : '双击译文可随时修改，保存后仅对当前段落生效。'
     for (const [key, b] of buttons) {
       b.hidden = (key === 'manual' || key === 'retry') && !state.versions.has(key) && !state.manual
       b.disabled = locked
@@ -352,12 +364,14 @@ export function editor(reader: Reader, row: Work, focus = false, fragment?: Frag
       if (!validMarkers(row.input.text, text)) throw Error('请保留完整的格式标记和嵌套顺序。')
       await rpc({
         action: 'revision',
+        revision: row.revision,
         source: row.input.text,
         text,
         prior,
         ...(changed && { fragment: true }),
       })
 
+      legacy.hidden = true
       state.prior = prior
       state.manual = text
       state.versions.set('manual', text)
@@ -369,6 +383,7 @@ export function editor(reader: Reader, row: Work, focus = false, fragment?: Frag
     void task(async () => {
       const reply = await rpc<true | { restored: string; prior: string }>({
         action: 'revision',
+        revision: row.revision,
         source: row.input.text,
         text: null,
       })

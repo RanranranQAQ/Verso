@@ -2,11 +2,13 @@ import { errorText, rpc } from './shared.ts'
 
 const channel = 'verso-stream'
 type StreamReply<T> =
-  { text: string; id?: number; draft?: boolean } | { ok: true; data: T } | { ok: false; error: string }
+  | { text: string; id?: number; draft?: boolean; prior?: string }
+  | { ok: true; data: T }
+  | { ok: false; error: string }
 
 export type StreamProgress = {
   signal: AbortSignal
-  update: (text: string, id?: number, draft?: boolean) => void
+  update: (text: string, id?: number, draft?: boolean, prior?: string) => void
 }
 type StreamRoute = (
   message: { action: string },
@@ -18,7 +20,7 @@ type StreamRoute = (
 // in the same reading session can never receive one another's answer.
 export function stream<T>(
   message: object,
-  update: (text: string, id: number | undefined, draft: boolean) => void,
+  update: (text: string, id: number | undefined, draft: boolean, prior?: string) => void,
 ): Promise<T> {
   if (!chrome.runtime.connect) return rpc<T>(message)
   return new Promise((resolve, reject) => {
@@ -34,7 +36,7 @@ export function stream<T>(
       if ('text' in msg) {
         if (typeof msg.text !== 'string') return
         try {
-          update(msg.text, msg.id, msg.draft === true)
+          update(msg.text, msg.id, msg.draft === true, msg.prior)
         } catch {
           /* The verified reply is authoritative. */
         }
@@ -76,7 +78,7 @@ export function registerStreams(route: StreamRoute) {
         return port.disconnect()
       const progress: StreamProgress = {
         signal: lifecycle.signal,
-        update: (text, id, draft) => send({ text, id, draft }),
+        update: (text, id, draft, prior) => send({ text, id, draft, ...(prior && { prior }) }),
       }
       void route(msg, sender, progress).then(
         (data) => send({ ok: true, data }),
