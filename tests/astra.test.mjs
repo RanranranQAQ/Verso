@@ -126,8 +126,12 @@ test('本机组件出错不切换模型，取消会立即断开端口', async (t
   const request = run('abort', c)
   c.abort()
   await assert.rejects(request, { name: 'AbortError' })
-  assert.equal(mock.closed(), 2)
-  assert.equal(mock.calls.length, 2)
+  assert.equal(mock.closed(), 3)
+  assert.deepEqual(
+    mock.calls.map((c) => c.input.title),
+    ['error', 'error', 'abort'],
+  )
+  assert.equal(new Set(mock.calls.map((c) => c.model)).size, 1)
 })
 test('原生组件只接受指定来源，拒绝旧协议并解析分段输入', async (t) => {
   if (process.platform === 'win32') return t.skip()
@@ -378,4 +382,36 @@ test('补译断线时保留首轮成功段落，并报告错误；取消时不�
     { name: 'AbortError' },
   )
   assert.equal(mock.closed(), 3)
+})
+
+test('流式连接暂时中断时只重试未完成的段落，保留已验证结果', async (t) => {
+  const mock = stubNative(t, (msg, deliver) => {
+    if (msg.input.items.length === 2) {
+      deliver({ partial: { id: 1, text: '第一段。' } })
+      deliver({ error: 'connection' })
+    } else
+      deliver({ content: JSON.stringify({ translations: [{ id: 2, text: '第二段。' }] }), tokens: 10 })
+  })
+  const stats = { requests: 0, tokens: 0 }
+  const output = await translateBatch(
+    '',
+    [
+      { id: 1, text: 'First paragraph.' },
+      { id: 2, text: 'Second paragraph.' },
+    ],
+    'article',
+    defaults,
+    new AbortController().signal,
+    stats,
+    () => {},
+  )
+  assert.deepEqual(output, [
+    { id: 1, text: '第一段。' },
+    { id: 2, text: '第二段。' },
+  ])
+  assert.deepEqual(
+    mock.calls.map((c) => c.input.items.map((i) => i.id)),
+    [[1, 2], [2]],
+  )
+  assert.equal(stats.requests, 2)
 })

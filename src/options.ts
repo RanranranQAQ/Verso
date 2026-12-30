@@ -1,3 +1,7 @@
+import { shortcutEditor } from './shortcut-editor.ts'
+import { WordHover, wordStyle } from './word-hover.ts'
+import { typography } from './preference.ts'
+import { library } from './library.ts'
 import { PairedHover, hoverStyle } from './hover.ts'
 import { Dropdown } from './dropdown.ts'
 import { accountRequest, type Account } from './chatgpt.ts'
@@ -6,6 +10,8 @@ import {
   rpc,
   errorText,
   DEFAULT_MODEL,
+  presetEffort,
+  effectiveEffort,
   DEFAULT_EFFORT,
   type Model,
   DEFAULT_STYLE,
@@ -23,6 +29,10 @@ const mode = new Dropdown('mode', [
   { value: 'dual', label: '双语对照' },
   { value: 'only', label: '仅译文' },
 ])
+const figureGesture = new Dropdown('figureGesture', [
+  { value: 'shift', label: 'Shift + 拖拽' },
+  { value: 'direct', label: '直接拖拽' },
+])
 const appearance = new Dropdown('appearance', [
   { value: 'line', label: '侧边线' },
   { value: 'tint', label: '浅色背景' },
@@ -35,6 +45,16 @@ function toast(text: string, bad = false) {
   $('toast').textContent = text
   $('toast').hidden = false
   timer = window.setTimeout(() => ($('toast').hidden = true), 3500)
+}
+function success(id: string, label: string) {
+  const button = $<HTMLButtonElement>(id)
+  const previous = button.ariaLabel
+  button.ariaLabel = label
+  button.classList.add('done')
+  window.setTimeout(() => {
+    button.ariaLabel = previous
+    button.classList.remove('done')
+  }, 1200)
 }
 function bind(id: string, handler: () => Promise<void>) {
   const button = $<HTMLButtonElement>(id)
@@ -49,11 +69,27 @@ function bind(id: string, handler: () => Promise<void>) {
     }
   }
 }
+function moveMarker() {
+  const active = document.querySelector<HTMLElement>('nav .active')
+  const marker = document.querySelector<HTMLElement>('.nav-track')
+  if (!active || !marker) return
+  marker.style.transform = 'translate(' + active.offsetLeft + 'px,' + active.offsetTop + 'px)'
+  marker.style.width = active.offsetWidth + 'px'
+  marker.style.height = active.offsetHeight + 'px'
+}
+window.addEventListener('resize', moveMarker)
+document.fonts.ready.then(moveMarker)
 function navigate() {
-  const target = ['#reading', '#terms', '#sites'].includes(location.hash) ? location.hash : '#connection'
-  document
-    .querySelectorAll('nav a')
-    .forEach((a) => a.classList.toggle('active', a.getAttribute('href') === target))
+  const target = ['#reading', '#terms', '#book', '#history', '#sites'].includes(location.hash)
+    ? location.hash
+    : '#connection'
+  document.querySelectorAll('nav a').forEach((a) => {
+    const current = a.getAttribute('href') === (target === '#history' ? '#book' : target)
+    a.classList.toggle('active', current)
+    if (current) a.setAttribute('aria-current', 'page')
+    else a.removeAttribute('aria-current')
+  })
+  moveMarker()
   document.querySelectorAll('section').forEach((s) => (s.hidden = '#' + s.id !== target))
   window.scrollTo(0, 0)
   if (target === '#reading') preview()
@@ -63,7 +99,7 @@ function navigate() {
   }
 }
 const previewStyle = new CSSStyleSheet()
-previewStyle.replaceSync(hoverStyle)
+previewStyle.replaceSync(hoverStyle + wordStyle)
 document.adoptedStyleSheets = [...document.adoptedStyleSheets, previewStyle]
 let sampleHover: PairedHover | undefined
 window.addEventListener('hashchange', navigate)
@@ -74,11 +110,11 @@ function preview() {
   $('example').className = only ? '' : appearance.value
   $('hoverHint').textContent = only
     ? '切换到双语对照后生效。'
-    : '将鼠标移到原文或译文上，同时高亮对应的句子。'
+    : '悬停联动词语和句子，点击锁定，再点或按 Esc 解除。'
   sampleHover?.stop()
   sampleHover =
     !$('reading').hidden && !only && input('hover').checked
-      ? new PairedHover(new Map([[$('readingSample'), $('example')]]))
+      ? new PairedHover(new Map([[$('readingSample'), $('example')]]), new WordHover(undefined, false))
       : undefined
 }
 function addTerm(term?: Term) {
@@ -99,7 +135,38 @@ function addTerm(term?: Term) {
   remove.className = 'icon'
   remove.title = '删除术语'
   remove.onclick = () => row.remove()
-  row.append(source, target, remove)
+  const both = document.createElement('button')
+  both.title = '首次出现时同时显示英文'
+  both.className = 'term-mode'
+  both.ariaPressed = String(!!term?.bilingual)
+  const sync = () => {
+    both.textContent = !target.value.trim()
+      ? '保留英文'
+      : both.ariaPressed === 'true'
+        ? '首次双语'
+        : '指定译法'
+  }
+  both.onclick = () => {
+    if (!target.value.trim()) {
+      target.focus()
+      return
+    }
+    both.ariaPressed = String(both.ariaPressed !== 'true')
+    sync()
+  }
+  target.oninput = sync
+  sync()
+  row.append(source, target, both, remove)
+  if (term?.scope) {
+    row.dataset.scope = term.scope
+    const scope = document.createElement('small')
+    scope.textContent = term.scope
+      .replace(/^article:/, '仅此文章 · ')
+      .replace(/^site:/, '仅此网站 · ')
+      .replace(/^pdf:(.{12}).*/, '仅此 PDF · $1')
+    scope.title = scope.textContent
+    row.append(scope)
+  }
   $('rows').append(row)
   if (!term) source.focus()
 }
@@ -112,10 +179,12 @@ function readTerms() {
     const target = b.value.trim()
     if (!source && !target) continue
     if (!source || /[⟦⟧]/.test(source + target)) throw Error('请填写原词，并避开保留符号 ⟦ ⟧')
-    const key = source.toLowerCase()
+    const scope = row.getAttribute('data-scope')
+    const bilingual = !!target && row.querySelector('.term-mode')?.ariaPressed === 'true'
+    const key = JSON.stringify([scope, source.toLowerCase()])
     if (seen.has(key)) throw Error('重复术语 “' + source + '”')
     seen.add(key)
-    terms.push({ source, target })
+    terms.push({ source, target, ...(scope && { scope }), ...(bilingual && { bilingual }) })
   }
   if (terms.length > 500) throw Error('当前支持最多 500 条术语')
   return terms
@@ -173,7 +242,31 @@ function setupSubscription(settings: Settings, save: (patch: Partial<Settings>) 
   const modelLabel = (id: string) => (id === DEFAULT_MODEL ? 'GPT-6.3-Astra' : id)
   const effortLabel = (level: string) =>
     level === 'xhigh' ? 'XHigh' : level.charAt(0).toUpperCase() + level.slice(1)
+  const speeds = $<HTMLFieldSetElement>('speed')
+  const tools = $<HTMLButtonElement>('accountTools')
+  function more(open: boolean) {
+    tools.ariaExpanded = String(open)
+    const panel = $('accountMore')
+    if (panel.hidden === !open) return
+    panel.hidden = !open
+    panel.inert = !open
+  }
+  tools.onclick = () => {
+    const open = $('accountMore').hidden
+    if (!open && profiles.some((profile) => profile.id === settings.chatgptAccount)) {
+      picker.value = settings.chatgptAccount
+      tell()
+      paint()
+    }
+    more(open)
+  }
+  speeds.onchange = () => {
+    const speed = speeds.querySelector<HTMLInputElement>(':checked')!.value as Settings['speed']
+    const levels = models.find((m) => m.id === settings.chatgptModel)?.efforts || []
+    void run(() => save({ speed, speedEffort: presetEffort(speed, levels) }))
+  }
   function paintModel() {
+    speeds.hidden = true
     if (detected && settings.chatgptAccount && picker.value !== settings.chatgptAccount) {
       model.setOptions([], '', '切换账号后获取')
       effort.setOptions([], '', '模型默认')
@@ -199,8 +292,24 @@ function setupSubscription(settings: Settings, save: (patch: Partial<Settings>) 
         label: !models.length && settings.effort ? effortLabel(settings.effort) : '模型默认',
       })
     }
-    effort.setOptions(choices, levels.includes(settings.effort) ? settings.effort : '')
-    effort.disabled = busy || !levels.length
+    const actual = effectiveEffort(settings)
+    effort.setOptions(choices, levels.includes(actual) ? actual : '')
+    effort.disabled = busy || !levels.length || settings.speed !== 'normal'
+    speeds.hidden = !selected
+    speeds.disabled = busy
+    if (!busy)
+      speeds.querySelector<HTMLInputElement>('input[value="' + settings.speed + '"]')!.checked = true
+    const detail = settings.speedEffort
+      ? '使用 ' + effortLabel(settings.speedEffort) + '，'
+      : '模型无更低档，保留原强度，'
+    $('speedHint').textContent =
+      settings.speed === 'normal'
+        ? '按所选推理强度翻译，首批最多 10 段。'
+        : detail +
+          '首批最多 ' +
+          (settings.speed === 'fast' ? '5' : '2') +
+          ' 段。小批次可能增加请求次数。'
+
     const status = !models.length
       ? !settings.chatgptAccount
         ? '登录后显示该账号可用的模型和推理强度。'
@@ -218,6 +327,13 @@ function setupSubscription(settings: Settings, save: (patch: Partial<Settings>) 
     const signedIn = !!profile && state !== 'signedOut'
     const active = signedIn && profile?.id === settings.chatgptAccount
     const ready = active && state === 'ready' && !!settings.chatgptModel
+    const email = $('accountEmail')
+    email.textContent = profile?.email || ''
+    email.hidden = !signedIn || !profile?.email
+    tools.hidden = !detected || !profiles.length || !!pending
+    tools.disabled = busy
+    if (!detected || !profiles.length) more(false)
+    else if (!signedIn && !pending) more(true)
     $('accountPicker').hidden = !profiles.length
     $('accountPanel').hidden = !detected
     $('assistantSetup').hidden = detected
@@ -244,9 +360,11 @@ function setupSubscription(settings: Settings, save: (patch: Partial<Settings>) 
         : state === 'unavailable'
           ? '此账号暂时没有可选模型，请切换账号或刷新模型。'
           : active
-            ? '翻译将使用你的 ChatGPT 套餐。登录凭据仅保存在本机连接助手中。'
+            ? ready
+              ? ''
+              : '请选择可用模型以开始翻译。'
             : signedIn
-              ? '点击「使用此账号」后，将更新上方的模型列表。'
+              ? '点击「使用此账号」后，将更新下方的模型列表。'
               : '在 OpenAI 页面选择账号并授权，使用你的 ChatGPT 套餐翻译。'
     $('login').hidden = !!pending || (signedIn && state !== 'noPlan')
     $('cancelLogin').hidden = !pending
@@ -319,7 +437,7 @@ function setupSubscription(settings: Settings, save: (patch: Partial<Settings>) 
     if (!account || account.state !== 'ready' || !reply.models?.length) {
       if (account?.id === settings.chatgptAccount && settings.chatgptModel) {
         models = []
-        await save({ chatgptModel: '', effort: '' })
+        await save({ chatgptModel: '', effort: '', speedEffort: '' })
       }
       tell()
       return
@@ -332,9 +450,16 @@ function setupSubscription(settings: Settings, save: (patch: Partial<Settings>) 
       match && same && match.efforts.includes(settings.effort)
         ? settings.effort
         : (match?.defaultEffort ?? '')
-    if (!same || chatgptModel !== settings.chatgptModel || nextEffort !== settings.effort)
-      await save({ chatgptAccount: account.id, chatgptModel, effort: nextEffort })
+    const speedEffort = presetEffort(settings.speed, match?.efforts || [])
+    if (
+      !same ||
+      chatgptModel !== settings.chatgptModel ||
+      nextEffort !== settings.effort ||
+      speedEffort !== settings.speedEffort
+    )
+      await save({ chatgptAccount: account.id, chatgptModel, effort: nextEffort, speedEffort })
     models = reply.models
+    more(false)
     tell()
     if (login && !(await chrome.storage.local.get('planWelcome')).planWelcome) {
       $<HTMLDialogElement>('welcome').showModal()
@@ -369,11 +494,24 @@ function setupSubscription(settings: Settings, save: (patch: Partial<Settings>) 
   $('login').onclick = $('reconnect').onclick = () => run(() => refresh(true))
   $('cancelLogin').onclick = () => pending?.abort()
   $('activate').onclick = $('checkAccount').onclick = () => run(() => refresh())
-  $('logout').onclick = () =>
-    run(async () => {
+  const dialog = $<HTMLDialogElement>('signOutDialog')
+  $('logout').onclick = () => {
+    $('signOutHint').textContent =
+      '将清除此设备上 ' + (current()?.email || '该账号') + ' 的登录凭据。再次使用需要重新登录。'
+    dialog.returnValue = ''
+    dialog.showModal()
+  }
+  dialog.onclose = () => {
+    if (dialog.returnValue !== 'logout') return
+    void run(async () => {
       const id = picker.value
       if (settings.chatgptAccount === id) {
-        await save({ chatgptAccount: '', chatgptModel: DEFAULT_MODEL, effort: DEFAULT_EFFORT })
+        await save({
+          chatgptAccount: '',
+          chatgptModel: DEFAULT_MODEL,
+          effort: DEFAULT_EFFORT,
+          speedEffort: '',
+        })
         models = []
       }
       tell('正在退出登录…')
@@ -386,9 +524,17 @@ function setupSubscription(settings: Settings, save: (patch: Partial<Settings>) 
         !reply.revoked,
       )
     })
+  }
   model.onchange = () => {
     const selected = models.find((m) => m.id === model.value)
-    if (selected) void run(() => save({ chatgptModel: selected.id, effort: selected.defaultEffort }))
+    if (selected)
+      void run(() =>
+        save({
+          chatgptModel: selected.id,
+          effort: selected.defaultEffort,
+          speedEffort: presetEffort(settings.speed, selected.efforts),
+        }),
+      )
   }
   effort.onchange = () => {
     const value = effort.value
@@ -401,7 +547,7 @@ function setupApi(info: PublicInfo) {
   const { settings } = info
   const address = input('apiBase')
   const key = input('key')
-  const remember = input('remember')
+  const remember = input('rememberKey')
   const model = new Dropdown('apiModel')
   const fetchButton = $<HTMLButtonElement>('getModels')
   const saveButton = $<HTMLButtonElement>('saveKey')
@@ -536,6 +682,7 @@ function setupApi(info: PublicInfo) {
 }
 
 async function boot() {
+  library(toast)
   $('version').textContent = 'v' + chrome.runtime.getManifest().version
   const info = await rpc<PublicInfo>({ action: 'info' })
   const { settings } = info
@@ -578,35 +725,134 @@ async function boot() {
     const command = $('setupCommand')
     try {
       await navigator.clipboard.writeText(command.textContent!)
-      toast('已复制配置命令')
+      success('copySetup', '已复制')
     } catch {
       window.getSelection()?.selectAllChildren(command)
       toast('请手动复制选中的命令')
     }
   })
-  mode.value = settings.mode
-  appearance.value = settings.appearance
-  input('cache').checked = settings.cache
-  input('hover').checked = settings.hover
-  input('hover').onchange = preview
-  mode.onchange = appearance.onchange = preview
-  preview()
-  $('shortcut').onclick = () => void chrome.tabs.create({ url: 'chrome://extensions/shortcuts' })
+  // Save just the control that changed so each tab can keep its own display mode.
+  function refreshReading() {
+    $('contextRow').hidden = !input('dictionary').checked
+    preview()
+  }
+  function preference<
+    K extends
+      | 'mode'
+      | 'appearance'
+      | 'figureGesture'
+      | 'cache'
+      | 'hover'
+      | 'dictionary'
+      | 'contextAI'
+      | 'onDemand'
+      | 'remember'
+      | 'adaptive',
+  >(key: K, control: Dropdown | HTMLInputElement) {
+    const restore = () => {
+      const value = settings[key]
+      if (control instanceof Dropdown) control.value = String(value)
+      else control.checked = Boolean(value)
+    }
+    restore()
+    control.onchange = async () => {
+      const value = control instanceof Dropdown ? control.value : control.checked
+      refreshReading()
+      control.disabled = true
+      try {
+        const result = await rpc<PublicInfo>({ action: 'save', patch: { [key]: value } })
+        settings[key] = result.settings[key]
+      } catch (e) {
+        restore()
+        refreshReading()
+        toast(errorText(e), true)
+      } finally {
+        control.disabled = false
+      }
+    }
+  }
+  preference('mode', mode)
+  preference('appearance', appearance)
+  preference('figureGesture', figureGesture)
+  for (const key of [
+    'cache',
+    'hover',
+    'dictionary',
+    'contextAI',
+    'onDemand',
+    'remember',
+    'adaptive',
+  ] as const)
+    preference(key, input(key))
+  const type = { ...settings.typography }
+  let seq = 0
+  const render = () => {
+    $('example').style.cssText = typography(type)
+    for (const key of ['size', 'line', 'gap', 'opacity'] as const) {
+      const slider = input('type-' + key)
+      slider.value = String(type[key])
+      slider.style.setProperty(
+        '--fill',
+        ((slider.valueAsNumber - Number(slider.min)) * 100) / (Number(slider.max) - Number(slider.min)) +
+          '%',
+      )
+      $('value-' + key).textContent = type[key] + (key === 'line' || key === 'gap' ? '' : '%')
+      if (key === 'line' || key === 'gap')
+        $('value-' + key).textContent = (type[key] / 100).toFixed(2) + (key === 'gap' ? ' em' : '')
+    }
+    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-font]'))
+      b.ariaPressed = String(b.dataset.font === type.font)
+  }
+  const store = async () => {
+    const id = ++seq
+    try {
+      const v = await rpc<PublicInfo>({ action: 'save', patch: { typography: type } })
+      if (seq === id) settings.typography = v.settings.typography
+    } catch (e) {
+      if (seq === id) {
+        Object.assign(type, settings.typography)
+        render()
+        toast(errorText(e), true)
+      }
+    }
+  }
+  for (const key of ['size', 'line', 'gap', 'opacity'] as const) {
+    const bar = input('type-' + key)
+    bar.oninput = () => {
+      type[key] = bar.valueAsNumber
+      render()
+    }
+    bar.onchange = store
+  }
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-font]'))
+    b.onclick = () => {
+      type.font = b.dataset.font as typeof type.font
+      render()
+      void store()
+    }
+  render()
+  refreshReading()
+  const holdAll = input('holdAll')
+  holdAll.checked = settings.holdSites.includes('*')
+  holdAll.onchange = async () => {
+    holdAll.disabled = true
+    try {
+      const enabled = holdAll.checked
+      if (enabled && !(await chrome.permissions.request({ origins: ['https://*/*', 'http://*/*'] })))
+        throw Error('未授权，仍按网站设置')
+      await rpc({ action: 'holdSetting', site: '*', enabled })
+      toast(enabled ? '长按翻译已开启，已打开的网页请刷新' : '已恢复按网站设置')
+    } catch (e) {
+      holdAll.checked = !holdAll.checked
+      toast(errorText(e), true)
+    } finally {
+      holdAll.disabled = false
+    }
+  }
+  void shortcutEditor(settings).catch((e) => toast(errorText(e), true))
   bind('clear', async () => {
     await rpc({ action: 'clear' })
     toast('缓存已清除')
-  })
-  bind('saveReading', async () => {
-    await rpc({
-      action: 'save',
-      patch: {
-        mode: mode.value,
-        appearance: appearance.value,
-        cache: input('cache').checked,
-        hover: input('hover').checked,
-      },
-    })
-    toast('阅读偏好已保存')
   })
   const style = $<HTMLTextAreaElement>('style')
   style.value = settings.style
@@ -614,14 +860,33 @@ async function boot() {
     style.value = DEFAULT_STYLE
     style.focus()
   }
+  const signature = (terms: Term[]) =>
+    JSON.stringify(terms.map((t) => [t.source, t.target, t.scope || '', !!t.bilingual]))
+  let initialTerms = signature(settings.terms)
   settings.terms.forEach(addTerm)
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !changes.settings) return
+    const terms = (changes.settings.newValue as Settings | undefined)?.terms
+    if (!terms || signature(terms) === initialTerms) return
+    try {
+      if (signature(readTerms()) !== initialTerms) return
+    } catch {
+      return
+    }
+    $('rows').replaceChildren()
+    terms.forEach(addTerm)
+    initialTerms = signature(terms)
+  })
   $('add').onclick = () => addTerm()
   bind('saveTerms', async () => {
-    await rpc({ action: 'save', patch: { style: style.value.trim(), terms: readTerms() } })
-    toast('全局翻译设置已保存，重新开启翻译即可生效')
+    const current = await rpc<{ settings: Settings }>({ action: 'info' })
+    if (signature(current.settings.terms) !== initialTerms)
+      throw Error('术语表已在其他页面更新，请刷新后再编辑')
+    const terms = readTerms()
+    await rpc({ action: 'save', patch: { style: style.value.trim(), terms } })
+    initialTerms = signature(terms)
+    success('saveTerms', '已保存')
   })
   showRules(settings)
-  const shortcut = (await chrome.commands.getAll()).find((c) => c.name === 'toggle')?.shortcut
-  $('keys').textContent = shortcut ? '当前快捷键为 ' + shortcut : '尚未设置快捷键'
 }
 void boot().catch((e) => toast(errorText(e), true))

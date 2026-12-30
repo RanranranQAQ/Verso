@@ -1,0 +1,364 @@
+.zotero {
+  width: min(548px, calc(100vw - 26px));
+  max-width: none;
+  max-height: min(760px, calc(100dvh - 36px));
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow:
+    0 18px 76px #20161b2b,
+    0 3px 12px #21131912;
+  overflow: hidden;
+  --edge: clamp(16px, 4vw, 26px);
+}
+.zotero[open] {
+  display: flex;
+  flex-direction: column;
+}
+.zotero::backdrop {
+  background: #1a131636;
+  backdrop-filter: blur(3px);
+}
+.z-head,
+.z-foot,
+.z-choice,
+.z-line,
+.z-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.z-head {
+  padding: 17px var(--edge) 12px;
+  flex: none;
+}
+.z-head h2 {
+  font-size: 17px;
+  line-height: 1.45;
+}
+.z-head .icon:first-child {
+  margin-left: -7px;
+}
+.z-head .icon:last-child {
+  margin-right: -7px;
+}
+.z-head .link {
+  color: var(--muted);
+  font-size: 12px;
+}
+.z-pane {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.z-main {
+  padding: 5px calc(var(--edge) - 11px) 18px var(--edge);
+  overflow-wrap: anywhere;
+}
+.z-foot {
+  flex: none;
+  padding: 14px var(--edge);
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--paper) 55%, var(--surface));
+  min-height: 54px;
+  overflow-wrap: anywhere;
+}
+.z-foot .primary {
+  min-width: 88px;
+}
+.z-message:not(:empty) {
+  padding: 5px var(--edge) 16px;
+  color: var(--accent);
+  font-size: 13px;
+  line-height: 1.65;
+}
+.zotero[aria-busy='true'] .z-message:before {
+  content: '';
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  margin-right: 7px;
+  vertical-align: -2px;
+}
+.z-key,
+.z-query {
+  width: 100%;
+}
+.z-key {
+  margin: 15px 0 10px;
+}
+.z-intro,
+.z-caption {
+  line-height: 1.7;
+}
+.z-caption {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 0 0 10px;
+}
+.z-paper {
+  font:
+    600 21px/1.32 Georgia,
+    serif;
+  letter-spacing: -0.02em;
+}
+.z-detail {
+  display: block;
+  margin-top: 5px;
+}
+.z-list:not(:empty) {
+  margin: 16px 0 0;
+}
+.z-choice {
+  background: none;
+  border: 0;
+  text-align: left;
+  width: 100%;
+  padding: 13px 10px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.z-choice small,
+.z-choice strong {
+  display: block;
+  line-height: 1.5;
+}
+.z-choice strong {
+  font-weight: 570;
+}
+.z-choice small {
+  margin-top: 4px;
+}
+.z-choice + .z-choice {
+  box-shadow: 0 -1px var(--border);
+}
+.z-choice svg,
+.z-expand svg {
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+.z-choice:enabled:hover,
+.z-line:has(.z-expand:hover) {
+  background: var(--soft);
+}
+.z-badge,
+.z-state {
+  font-size: 12px;
+  font-weight: 500;
+  flex: none;
+  color: var(--accent);
+}
+.z-badge {
+  background: var(--wash);
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+.z-tools {
+  margin-top: 18px;
+  font-size: 13px;
+  color: var(--muted);
+  min-height: 32px;
+}
+.z-tools label {
+  cursor: pointer;
+}
+.z-tools button {
+  padding: 5px;
+}
+.z-preview {
+  margin-top: 4px;
+}
+.z-row {
+  border-top: 1px solid var(--border);
+}
+.z-line {
+  gap: 0;
+  transition: background 0.17s;
+}
+.z-expand {
+  padding: 14px 0;
+  flex: 1;
+  background: none;
+  border: none;
+  text-align: left;
+  gap: 12px;
+  min-height: 51px;
+}
+.z-expand:hover:enabled {
+  background: none;
+}
+.z-expand strong {
+  font-size: 14px;
+  font-weight: 550;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.z-kind {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.z-state.same {
+  color: var(--muted);
+}
+.z-state.conflict {
+  color: #985008;
+}
+@media (prefers-color-scheme: dark) {
+  .z-state.conflict {
+    color: #f0b472;
+  }
+}
+.z-expand[aria-expanded='true'] svg {
+  rotate: 180deg;
+}
+.z-frame {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.z-frame[inert] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.z-body {
+  min-height: 0;
+  overflow: hidden;
+}
+.z-pad {
+  padding: 14px 16px;
+  margin: 0 0 15px 24px;
+  line-height: 1.7;
+  background: var(--paper);
+  border-radius: 12px;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.z-pad small {
+  display: block;
+  font-size: 12px;
+  padding-top: 1px;
+}
+.z-expand[aria-expanded='true'] strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.z-pad {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 12px;
+  row-gap: 8px;
+  font-size: 13px;
+}
+.z-pad small,
+.z-pad p {
+  margin: 0;
+  line-height: 1.65;
+}
+.z-pad small:only-child,
+.z-pad small:has(+ small),
+.z-source {
+  grid-column: 1/-1;
+}
+.z-pad small:has(+ p) {
+  grid-column: 1;
+}
+.z-pad p {
+  grid-column: 2;
+}
+.z-kind {
+  min-width: 24px;
+}
+
+.z-source {
+  word-break: break-all;
+}
+.z-success:before {
+  content: '';
+  border: solid currentColor;
+  border-width: 0 1.7px 1.7px 0;
+  width: 5px;
+  height: 10px;
+  rotate: 45deg;
+  margin: -3px 3px 0 0;
+}
+@media (max-width: 520px) {
+  .z-expand {
+    gap: 6px;
+  }
+  .z-head {
+    gap: 5px;
+  }
+  .z-main {
+    padding-right: calc(var(--edge) - 7px);
+  }
+  .z-foot .muted {
+    font-size: 12px;
+  }
+  .z-paper {
+    font-size: 18px;
+  }
+  .z-pad {
+    margin-left: 0;
+  }
+  .z-badge {
+    padding-inline: 5px;
+  }
+  .z-head h2 {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .zotero[open] {
+    animation: z-open 0.23s cubic-bezier(0.2, 0.72, 0.28, 1);
+  }
+  .zotero[open].closing {
+    animation: z-close 0.16s ease-in both;
+  }
+  .zotero::backdrop {
+    animation: photo-shade 0.2s ease-out;
+  }
+  .zotero.closing::backdrop {
+    animation: hide-shade 0.16s ease-in both;
+  }
+  .z-frame {
+    transition:
+      grid-template-rows 0.26s cubic-bezier(0.22, 0.76, 0.28, 1),
+      opacity 0.18s;
+  }
+  .z-expand svg {
+    transition: rotate 0.23s ease;
+  }
+  .z-choice svg {
+    transition: translate 0.17s ease;
+  }
+  .z-choice:hover svg {
+    translate: 2px 0;
+  }
+  .z-list:not(:empty),
+  .z-success {
+    animation: arrive 0.18s ease-out;
+  }
+  .zotero[aria-busy='true'] .z-message:before {
+    animation: turn 0.7s linear infinite;
+  }
+  @keyframes z-open {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.978);
+    }
+  }
+  @keyframes z-close {
+    to {
+      opacity: 0;
+      transform: translateY(4px) scale(0.98);
+    }
+  }
+}

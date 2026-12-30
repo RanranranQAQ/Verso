@@ -47,6 +47,10 @@ try {
       }
     })
     // Execute the compiled content script in a passive DOM snapshot.
+    await page.evaluate(await readFile('dist/paired.js', 'utf8'))
+    await page.evaluate(await readFile('dist/reading-ui.js', 'utf8'))
+    await page.evaluate(await readFile('dist/research.js', 'utf8'))
+    await page.evaluate(await readFile('dist/actions.js', 'utf8'))
     await page.evaluate(await readFile('dist/content.js', 'utf8'))
     await page.evaluate(() =>
       window.receive({ action: 'start', display: { mode: 'dual', appearance: 'line' } }, null, () => {}),

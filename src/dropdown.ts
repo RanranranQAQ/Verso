@@ -11,16 +11,22 @@ export class Dropdown {
   private lastKey = 0
   onchange?: () => void
 
-  constructor(id: string, choices: Choice[] = [], orientation: 'vertical' | 'horizontal' = 'vertical') {
-    const button = (this.button = document.getElementById(id) as HTMLButtonElement)
+  constructor(
+    id: string | HTMLButtonElement,
+    choices: Choice[] = [],
+    orientation: 'vertical' | 'horizontal' = 'vertical',
+    container: HTMLElement = document.body,
+  ) {
+    const button = (this.button =
+      typeof id === 'string' ? (document.getElementById(id) as HTMLButtonElement) : id)
     const list = this.list
-    list.id = id + '-list'
+    list.id = button.id + '-list'
     list.className = 'dropdown-menu'
     list.popover = 'auto'
     list.role = 'listbox'
     list.ariaOrientation = orientation
-    list.ariaLabel = button.labels?.[0]?.textContent || button.ariaLabel
-    document.body.append(list)
+    list.ariaLabel = button.ariaLabel || button.labels?.[0]?.textContent
+    container.append(list)
     button.type = 'button'
     button.className = 'dropdown'
     button.role = 'combobox'
@@ -28,7 +34,14 @@ export class Dropdown {
     button.ariaExpanded = 'false'
     button.setAttribute('aria-controls', list.id)
     button.popoverTargetElement = list
-    button.append(this.caption)
+    const ns = 'http://www.w3.org/2000/svg'
+    const chevron = document.createElementNS(ns, 'svg')
+    chevron.setAttribute('viewBox', '0 0 24 24')
+    chevron.setAttribute('aria-hidden', 'true')
+    const path = document.createElementNS(ns, 'path')
+    path.setAttribute('d', 'm6 9 6 6 6-6')
+    chevron.append(path)
+    button.append(this.caption, chevron)
     this.setOptions(choices)
 
     button.onkeydown = (event) => this.keydown(event)
@@ -37,21 +50,40 @@ export class Dropdown {
       const row = (event.target as Element).closest<HTMLElement>('[role=option]')
       if (row) this.commit(Number(row.dataset.index))
     }
+    // Reposition during a card transition, without polling an idle menu.
+    const stage = container.closest<HTMLElement>('.stage')
+    const observer = stage && new ResizeObserver(this.position)
+    const view = container.closest<HTMLElement>('.view')
     list.addEventListener('beforetoggle', (event) => {
       const open = event.newState === 'open'
       button.ariaExpanded = String(open)
+      list.inert = !open
       if (open) {
         this.render()
         this.position()
-        window.addEventListener('resize', this.position)
-        document.addEventListener('scroll', this.position)
+        if (stage) {
+          observer?.observe(stage)
+          view?.addEventListener('scroll', this.position)
+          view?.addEventListener('transitionend', this.position)
+        } else {
+          window.addEventListener('resize', this.position)
+          document.addEventListener('scroll', this.position)
+        }
         requestAnimationFrame(() => this.reveal())
       } else {
         window.removeEventListener('resize', this.position)
         document.removeEventListener('scroll', this.position)
         button.removeAttribute('aria-activedescendant')
         this.search = ''
-        list.replaceChildren()
+        observer?.disconnect()
+        view?.removeEventListener('scroll', this.position)
+        view?.removeEventListener('transitionend', this.position)
+        // Keep the options alive for the exit transition only.
+        queueMicrotask(() => {
+          void Promise.allSettled(list.getAnimations().map((a) => a.finished)).then(() => {
+            if (list.inert) list.replaceChildren()
+          })
+        })
       }
     })
   }
@@ -112,8 +144,12 @@ export class Dropdown {
     const height = horizontal ? 48 : Math.min(280, this.choices.length * 38 + 12)
     const up = below < height && above > below
     const controlWidth = horizontal ? this.button.parentElement!.clientWidth : rect.width
-    const width = Math.min(innerWidth - 16, Math.max(168, controlWidth))
+    const width = Math.min(
+      innerWidth - 16,
+      Math.max(this.button.getRootNode() === document ? 168 : 128, controlWidth),
+    )
     Object.assign(this.list.style, {
+      transformOrigin: up ? 'center bottom' : 'center top',
       width: width + 'px',
       left: Math.max(8, Math.min(rect.right - width, innerWidth - width - 8)) + 'px',
       top: up ? 'auto' : rect.bottom + gap + 'px',

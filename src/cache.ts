@@ -1,4 +1,4 @@
-import { type Settings } from './shared.ts'
+import { effectiveEffort, type Settings } from './shared.ts'
 import { PROMPT_VERSION, sortedTerms } from './translate.ts'
 
 const LIMIT = 5000
@@ -16,7 +16,7 @@ export function cacheContext(s: Settings, title: string) {
     PROMPT_VERSION,
     s.engine === 'api'
       ? ['api', s.apiBase, s.apiKeyId, s.apiModel]
-      : [s.chatgptModel + ':' + s.effort, 'chatgpt', s.chatgptAccount],
+      : [s.chatgptModel + ':' + effectiveEffort(s), 'chatgpt', s.chatgptAccount],
     'zh-CN',
     s.style,
     sortedTerms(s.terms),

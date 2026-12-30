@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>双语 PDF 阅读器 · Verso</title>
+    <link rel="stylesheet" href="ui.css" />
+    <link rel="stylesheet" href="pdf.css" />
+    <link rel="icon" href="32.png" />
+  </head>
+  <body>
+    <header>
+      <div class="brand"><img src="mark.svg" alt="" />Verso</div>
+      <span id="name">PDF 阅读器</span>
+      <div class="controls" hidden>
+        <button id="prev" aria-label="上一页">‹</button
+        ><input type="number" min="1" id="index" aria-label="页码" /><span id="pages"></span
+        ><button id="next" aria-label="下一页">›</button>
+        <button id="layout" aria-label="分栏"></button>
+        <button id="original">查看原版</button><button id="translate" class="primary">开启双语</button>
+      </div>
+      <button id="open">打开 PDF</button
+      ><input id="file" type="file" accept="application/pdf,.pdf" hidden />
+    </header>
+    <main>
+      <div id="welcome">
+        <img src="mark.svg" alt="" />
+        <h1>双语 PDF 阅读器</h1>
+        <p>将 PDF 拖到这里，或从电脑中选择文件。</p>
+        <button class="primary" id="browse">选择 PDF 文件</button>
+        <p class="muted">文件在浏览器内解析。开启翻译或使用模型功能时，相关文字会发送给当前模型。</p>
+      </div>
+      <div id="message" role="status"></div>
+      <div id="paper" hidden>
+        <div class="columns"><span>原文</span><span>简体中文</span></div>
+        <article id="rows"></article>
+      </div>
+      <div id="facsimile" hidden></div>
+    </main>
+    <script src="reading-ui.js"></script>
+    <script src="research.js"></script>
+    <script src="dictionary.js"></script>
+    <script src="pdf.js"></script>
+  </body>
+</html>

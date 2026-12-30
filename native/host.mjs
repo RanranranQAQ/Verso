@@ -7,7 +7,7 @@ import { join } from 'node:path'
 
 const { origin } = JSON.parse(readFileSync(join(import.meta.dirname, 'config.json'), 'utf8'))
 if (process.argv[2] !== origin) process.exit(1)
-const maxBytes = 256 * 1024
+const maxBytes = 2 * 1024 * 1024
 let done = false
 const controller = new AbortController()
 let started = false
@@ -54,6 +54,10 @@ function translate(request) {
     return void direct(request)
   if (
     request?.op !== 'translateModel' ||
+    (request.image !== undefined &&
+      (typeof request.image !== 'string' ||
+        request.image.length > 1800000 ||
+        !/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/]+=*$/.test(request.image))) ||
     typeof request.instructions !== 'string' ||
     request.instructions.length > 16000 ||
     !Array.isArray(request.input?.items) ||
